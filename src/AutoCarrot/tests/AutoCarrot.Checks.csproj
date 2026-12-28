@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="TreasureChecks.cs" />
+    <Compile Include="CarrotLandingChecks.cs" />
+    <Compile Include="CarrotDetourChecks.cs" />
+    <Compile Include="GroundDetourChecks.cs" />
+    <Compile Include="CarrotReadinessChecks.cs" />
+    <Compile Include="EntryTreasureChecks.cs" />
+    <Compile Include="AetheryteApproachChecks.cs" />
+    <Compile Include="../src/Core/*.cs" />
+    <Compile Include="../src/Game/DrControllerBinding.cs" />
+    <Compile Include="../src/Diagnostics/DiagnosticLog.cs" />
+    <EmbeddedResource Include="../Data/south-horn.carrots.json" LogicalName="AutoCarrot.carrots.json" />
+    <EmbeddedResource Include="../Data/south-horn.route.json" LogicalName="AutoCarrot.route.json" />
+    <EmbeddedResource Include="../Data/south-horn.treasures.json" LogicalName="AutoCarrot.treasures.json" />
+    <EmbeddedResource Include="../Data/south-horn.treasure-route.json" LogicalName="AutoCarrot.treasure-route.json" />
+  </ItemGroup>
+</Project>

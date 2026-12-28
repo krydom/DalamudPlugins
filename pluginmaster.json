@@ -1,0 +1,83 @@
+[
+  {
+    "Author": "AutoCarrot contributors",
+    "Name": "AutoCarrot · 新月岛寻宝",
+    "InternalName": "AutoCarrot",
+    "AssemblyVersion": "1.3.11.0",
+    "DalamudApiLevel": 15,
+    "ApplicableVersion": "any",
+    "Punchline": "巡查好运胡萝卜点位，检查新月岛宝箱数量。",
+    "Description": "输入 /autocarrot 打开面板。支持南岛胡萝卜巡查、银铜箱满箱检查和北岛联动。跑刀模式需要 Daily Routines，地面寻路和南岛 15 号点骑乘取宝需要 vnavmesh。北岛联动需另行启用撒娇罐和 DR 的「新月岛助手」。",
+    "Tags": [
+      "krydom",
+      "occult",
+      "carrot",
+      "新月岛",
+      "胡萝卜",
+      "寻宝"
+    ],
+    "LoadRequiredState": 0,
+    "CanUnloadAsync": false,
+    "Changelog": "南岛 15 号点发现胡萝卜后原地施放亚返回，回营后经魔路传送并骑乘取宝。",
+    "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoCarrot",
+    "AcceptsFeedback": false,
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoCarrot/1.3.11.0.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoCarrot/1.3.11.0.zip",
+    "DownloadCount": 0,
+    "LastUpdate": 1798430618
+  },
+  {
+    "Author": "AutoMarket contributors",
+    "Name": "AutoMarket · 雇员市场改价",
+    "InternalName": "AutoMarket",
+    "AssemblyVersion": "1.0.35.0",
+    "DalamudApiLevel": 15,
+    "ApplicableVersion": "any",
+    "Punchline": "查询本服行情，批量改价、上架或收回雇员在售物品。",
+    "Description": "输入 /automarket 打开面板。基础功能可独立使用，也可联动 Daily Routines 的「更好的市场布告板」。默认启用低利润委托出售，符合条件的物品可能卖给系统。水晶类不受单品价格保护。首次使用前请核对出售规则、保护价和参与的雇员。",
+    "Tags": [
+      "krydom",
+      "market",
+      "retainer",
+      "雇员",
+      "改价",
+      "出售"
+    ],
+    "LoadRequiredState": 0,
+    "CanUnloadAsync": false,
+    "Changelog": "调整改价完成时的聊天提示颜色。",
+    "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoMarket",
+    "AcceptsFeedback": false,
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoMarket/1.0.35.0.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoMarket/1.0.35.0.zip",
+    "DownloadCount": 0,
+    "LastUpdate": 1798430620
+  },
+  {
+    "Author": "AutoRetainerCollect contributors",
+    "Name": "AutoRetainerCollect · 自动收放雇员",
+    "InternalName": "AutoRetainerCollect",
+    "AssemblyVersion": "1.0.3.0",
+    "DalamudApiLevel": 15,
+    "ApplicableVersion": "any",
+    "Punchline": "领取完成的雇员探险报告，并重新派遣相同任务。",
+    "Description": "在传唤铃的雇员列表中输入 /arcollect 或 /autoretainercollect 打开面板。支持单次收放、自动循环和选择参与的雇员。可独立使用，自动模式默认关闭。请避免其他插件同时操作雇员。",
+    "Tags": [
+      "krydom",
+      "retainer",
+      "venture",
+      "雇员",
+      "探险",
+      "自动收放"
+    ],
+    "LoadRequiredState": 0,
+    "CanUnloadAsync": false,
+    "Changelog": "按界面就绪状态继续收放，默认额外操作间隔调整为 0 毫秒。",
+    "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoRetainerCollect",
+    "AcceptsFeedback": false,
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoRetainerCollect/1.0.3.0.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoRetainerCollect/1.0.3.0.zip",
+    "DownloadCount": 0,
+    "LastUpdate": 1798430622
+  }
+]

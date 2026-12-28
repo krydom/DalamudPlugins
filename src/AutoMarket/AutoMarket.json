@@ -1,0 +1,23 @@
+{
+  "Author": "AutoMarket contributors",
+  "Name": "AutoMarket · 雇员市场改价",
+  "InternalName": "AutoMarket",
+  "AssemblyVersion": "1.0.35.0",
+  "DalamudApiLevel": 15,
+  "ApplicableVersion": "any",
+  "Punchline": "查询本服行情，批量改价、上架或收回雇员在售物品。",
+  "Description": "输入 /automarket 打开面板。基础功能可独立使用，也可联动 Daily Routines 的「更好的市场布告板」。默认启用低利润委托出售，符合条件的物品可能卖给系统。水晶类不受单品价格保护。首次使用前请核对出售规则、保护价和参与的雇员。",
+  "Tags": [
+    "krydom",
+    "market",
+    "retainer",
+    "雇员",
+    "改价",
+    "出售"
+  ],
+  "LoadRequiredState": 0,
+  "CanUnloadAsync": false,
+  "Changelog": "调整改价完成时的聊天提示颜色。",
+  "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoMarket",
+  "AcceptsFeedback": false
+}

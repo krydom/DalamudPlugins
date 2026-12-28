@@ -1,0 +1,3 @@
+# Offline route regeneration only; these packages are not shipped with or loaded by the plugin.
+numpy==2.2.6
+scipy==1.15.3

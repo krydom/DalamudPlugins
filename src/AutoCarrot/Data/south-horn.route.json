@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "territory_id": 1252,
+  "source_sha256": "29c4d8c5048035db741ceef755df96cc5a2f5a9d0189de7e42b55447c593442e",
+  "metric": "Euclidean X/Z; coordinates rounded to binary32 as loaded by the plugin; double edge costs",
+  "closed_cycle": true,
+  "order": [
+    1,
+    14,
+    2,
+    19,
+    15,
+    18,
+    23,
+    25,
+    16,
+    20,
+    17,
+    13,
+    5,
+    24,
+    6,
+    12,
+    7,
+    4,
+    3,
+    9,
+    8,
+    21,
+    10,
+    11,
+    22
+  ],
+  "length": 8113.125508541796,
+  "solver": {
+    "name": "SciPy milp / bundled HiGHS",
+    "scipy_version": "1.15.3",
+    "numpy_version": "2.2.6",
+    "method": "Undirected binary edge model, degree-two constraints, iterative subtour elimination",
+    "status": 0,
+    "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+    "lower_bound": 8113.125508541796,
+    "relative_gap": 0.0,
+    "scope": "Global optimum for all 25 centers and the closing edge, within floating-point solver tolerances; excludes approach from player, radius-7 arrival shortcuts, live carrot/chest detours, terrain paths, disabled subsets and refresh timing",
+    "reference": "https://docs.scipy.org/doc/scipy-1.15.3/reference/generated/scipy.optimize.milp.html",
+    "iterations": [
+      {
+        "iteration": 1,
+        "component_sizes": [
+          4,
+          5,
+          3,
+          4,
+          3,
+          6
+        ],
+        "objective": 7530.441477660534,
+        "lower_bound": 7530.441477660534,
+        "relative_gap": 0.0
+      },
+      {
+        "iteration": 2,
+        "component_sizes": [
+          5,
+          11,
+          3,
+          3,
+          3
+        ],
+        "objective": 7980.506594175291,
+        "lower_bound": 7980.506594175291,
+        "relative_gap": 0.0
+      },
+      {
+        "iteration": 3,
+        "component_sizes": [
+          25
+        ],
+        "objective": 8113.125508541796,
+        "lower_bound": 8113.125508541796,
+        "relative_gap": 0.0
+      }
+    ]
+  },
+  "previous_1_1_4": {
+    "order": [
+      22,
+      11,
+      10,
+      21,
+      8,
+      9,
+      3,
+      4,
+      7,
+      12,
+      6,
+      24,
+      5,
+      13,
+      17,
+      20,
+      19,
+      16,
+      25,
+      23,
+      18,
+      15,
+      2,
+      14,
+      1
+    ],
+    "length": 8219.38677380548
+  },
+  "saved_distance": 106.26126526368353,
+  "saved_percent": 1.292812568479318
+}

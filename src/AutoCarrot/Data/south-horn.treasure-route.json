@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "territory_id": 1252,
+  "source_sha256": "0baaf3168f423a3cc1e48371dc0a1d05b17086108c271445c8764ba7bf5684e3",
+  "source_revision": "OhKannaDuh/BOCCHI@5f3d33a5d72cb5dee373d10dcc3a74f600fdac74",
+  "metric": "Euclidean X/Z, binary32 coordinates, double edge costs",
+  "closed_cycle": true,
+  "order": [
+    1,
+    15,
+    12,
+    11,
+    9,
+    19,
+    10,
+    14,
+    13,
+    16,
+    25,
+    28,
+    35,
+    66,
+    27,
+    67,
+    32,
+    31,
+    29,
+    68,
+    20,
+    30,
+    26,
+    21,
+    22,
+    24,
+    51,
+    6,
+    54,
+    52,
+    53,
+    23,
+    58,
+    7,
+    57,
+    3,
+    55,
+    56,
+    34,
+    33,
+    46,
+    60,
+    63,
+    61,
+    64,
+    62,
+    8,
+    59,
+    44,
+    45,
+    2,
+    43,
+    47,
+    36,
+    38,
+    37,
+    41,
+    40,
+    42,
+    4,
+    65,
+    50,
+    49,
+    39,
+    5,
+    17,
+    48,
+    18
+  ],
+  "length": 12625.155193700937,
+  "solver": {
+    "name": "SciPy milp / bundled HiGHS",
+    "scipy_version": "1.15.3",
+    "numpy_version": "2.2.6",
+    "status": 0,
+    "lower_bound": 12625.155193700937,
+    "relative_gap": 0.0,
+    "method": "Binary undirected edges, degree-two constraints, iterative subtour elimination",
+    "scope": "All 68 centers including closing edge, within floating-point solver tolerances. Runtime breaks the best cycle edge and direction for player entry, visits each center once, then Demi Returns; this derived open traversal and live chest detours are not separately certified optimal.",
+    "iterations": [
+      {
+        "iteration": 1,
+        "component_sizes": [
+          26,
+          25,
+          7,
+          7,
+          3
+        ],
+        "objective": 12519.803550774275,
+        "lower_bound": 12519.803550774275,
+        "relative_gap": 0.0
+      },
+      {
+        "iteration": 2,
+        "component_sizes": [
+          55,
+          13
+        ],
+        "objective": 12592.575854515913,
+        "lower_bound": 12592.575854515913,
+        "relative_gap": 0.0
+      },
+      {
+        "iteration": 3,
+        "component_sizes": [
+          27,
+          36,
+          5
+        ],
+        "objective": 12599.231859016689,
+        "lower_bound": 12599.231859016689,
+        "relative_gap": 0.0
+      },
+      {
+        "iteration": 4,
+        "component_sizes": [
+          31,
+          22,
+          12,
+          3
+        ],
+        "objective": 12600.106589897341,
+        "lower_bound": 12600.106589897341,
+        "relative_gap": 0.0
+      },
+      {
+        "iteration": 5,
+        "component_sizes": [
+          29,
+          39
+        ],
+        "objective": 12607.580538109083,
+        "lower_bound": 12607.580538109083,
+        "relative_gap": 0.0
+      },
+      {
+        "iteration": 6,
+        "component_sizes": [
+          30,
+          38
+        ],
+        "objective": 12619.193222865219,
+        "lower_bound": 12619.193222865219,
+        "relative_gap": 0.0
+      },
+      {
+        "iteration": 7,
+        "component_sizes": [
+          63,
+          5
+        ],
+        "objective": 12623.170172596301,
+        "lower_bound": 12623.170172596301,
+        "relative_gap": 0.0
+      },
+      {
+        "iteration": 8,
+        "component_sizes": [
+          68
+        ],
+        "objective": 12625.155193700937,
+        "lower_bound": 12625.155193700937,
+        "relative_gap": 0.0
+      }
+    ]
+  }
+}

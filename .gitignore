@@ -1,0 +1,25 @@
+# Keep the public tree free of local builds, settings and diagnostics.
+**/bin/
+**/obj/
+*.dll
+*.pdb
+*.user
+*.suo
+*.deps.json
+*.log
+*.dmp
+*.bak
+*.zip
+!plugins/*/*.zip
+build-info.json
+verification.json
+pluginConfigs/
+config.json
+.env*
+.vs/
+.vscode/
+.idea/
+__pycache__/
+[Dd]ebug/
+backup*/
+maintenance/
