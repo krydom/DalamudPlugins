@@ -26,28 +26,6 @@ https://raw.githubusercontent.com/krydom/DalamudPlugins/main/pluginmaster.json
 - **AutoRetainerCollect** 在传唤铃处领取已完成的探险，并再次派遣相同任务。请避免多个插件同时操作雇员界面。
 - **AutoBeastmaster** 支持驯兽师 1–50 级练级、野外捕获和按图鉴补缺。野外模式需要 vnavmesh。职业任务、进本和副本推进需自行完成，科纳格壶的使用与兑换默认关闭。首版已通过离线测试，尚未在游戏内实测。
 
-## 其他插件的上游库链
-
-以下链接由上游维护，按需单独添加。本仓库不分发这两个插件。
-
-### Lifestream
-
-[NiGuangOwO 国服适配库](https://github.com/NiGuangOwO/DalamudPlugins) 收录了 API 15 版本，可搜索 `Lifestream`。
-
-```text
-https://raw.githubusercontent.com/NiGuangOwO/DalamudPlugins/main/pluginmaster.json
-```
-
-### DCTravelerX
-
-[原项目](https://github.com/Dalamud-DailyRoutines/DCTraveler) 指向 [AtmoOmen 插件库](https://github.com/AtmoOmen/DalamudPlugins)。该库当前公布的地址为
-
-```text
-https://plugins.atmoomen.top/pluginmaster.json
-```
-
-**截至 2026-12-28，该库已查不到 DCTravelerX。** 原项目已经归档，仍可查看 [上游 0.3.5.0 发布页](https://github.com/Dalamud-DailyRoutines/DCTraveler/releases/tag/0.3.5.0)。该版本的清单标注 API 15，当前游戏版本的实际兼容性未经验证。
-
 ## 源码与发布
 
 每个项目在 [src](src) 下保留源码、回归测试、构建脚本、`LICENSE` 和 `NOTICE.md`。在装有 .NET 10 SDK 和国服 API 15 Hooks 的 Windows x64 上，可在项目目录运行 `./build.ps1` 单独构建。
