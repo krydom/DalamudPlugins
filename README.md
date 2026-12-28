@@ -1,6 +1,6 @@
 # krydom 的 Dalamud 插件库
 
-适用于国服 XIVLauncherCN、Dalamud API 15 和 Windows x64。添加下面一条库链即可搜索三个插件。
+适用于国服 XIVLauncherCN、Dalamud API 15 和 Windows x64。添加下面一条库链即可搜索四个插件。
 
 ```text
 https://raw.githubusercontent.com/krydom/DalamudPlugins/main/pluginmaster.json
@@ -19,10 +19,12 @@ https://raw.githubusercontent.com/krydom/DalamudPlugins/main/pluginmaster.json
 | [AutoCarrot](src/AutoCarrot) | 1.3.12.0 | 新月岛、胡萝卜、寻宝 | `/autocarrot` |
 | [AutoMarket](src/AutoMarket) | 1.0.35.0 | 雇员、改价、出售 | `/automarket` |
 | [AutoRetainerCollect](src/AutoRetainerCollect) | 1.0.3.0 | 自动收放、雇员、探险 | `/arcollect` |
+| [AutoBeastmaster](src/AutoBeastmaster) | 1.0.0.0 | 驯兽师、练级、抓怪、图鉴 | `/abm` |
 
 - **AutoCarrot** 自动巡查南岛胡萝卜并开箱。15 号点固定原地亚返回，其他点落地失败时也会回营传送并骑乘取宝。遁地巡查需要 Daily Routines，地面寻路和骑乘取宝需要 vnavmesh。
 - **AutoMarket** 支持批量改价和上架，可联动 Daily Routines 的「更好的市场布告板」。**默认启用低利润委托出售，符合条件的物品可能卖给系统。** 首次运行前请核对出售规则、价格保护及参与的雇员。
 - **AutoRetainerCollect** 在传唤铃处领取已完成的探险，并再次派遣相同任务。请避免多个插件同时操作雇员界面。
+- **AutoBeastmaster** 支持驯兽师 1–50 级练级、野外捕获和按图鉴补缺。野外模式需要 vnavmesh。职业任务、进本和副本推进需自行完成，科纳格壶的使用与兑换默认关闭。首版已通过离线测试，尚未在游戏内实测。
 
 ## 其他插件的上游库链
 

@@ -1,0 +1,24 @@
+{
+  "Author": "krydom",
+  "Name": "AutoBeastmaster · 驯兽师",
+  "InternalName": "AutoBeastmaster",
+  "AssemblyVersion": "1.0.0.0",
+  "DalamudApiLevel": 15,
+  "ApplicableVersion": "any",
+  "Punchline": "国服驯兽师 1–50 级练级、野外捕获、图鉴查缺与副本捕获辅助。",
+  "Description": "输入 /abm 或 /autobeastmaster 打开面板。野外练级和捕获需要 vnavmesh。职业任务和副本推进需自行完成，可在副本中辅助捕获。默认不自动消耗或兑换科纳格壶。请关闭其他自动战斗、移动任务。",
+  "Tags": [
+    "krydom",
+    "Beastmaster",
+    "驯兽师",
+    "图鉴",
+    "捕获",
+    "抓怪",
+    "练级"
+  ],
+  "LoadRequiredState": 0,
+  "CanUnloadAsync": false,
+  "Changelog": "首次发布国服驯兽师 1–50 级练级、野外捕获和图鉴查缺，支持副本捕获辅助及科纳格壶。",
+  "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoBeastmaster",
+  "AcceptsFeedback": false
+}

@@ -39,7 +39,12 @@ $validate = $repositoryType.GetMethod('IsValidManifest', $flags)
 $score = $searchType.GetMethod('GetScore', $flags)
 $json = [Text.Encoding]::UTF8.GetString((Read-Artifact 'pluginmaster.json'))
 $items = [Newtonsoft.Json.JsonConvert]::DeserializeObject($json, $remoteType.MakeArrayType())
-$expected = @{ AutoCarrot = '新月岛'; AutoMarket = '改价'; AutoRetainerCollect = '自动收放' }
+$expected = @{
+    AutoCarrot = '新月岛'
+    AutoMarket = '改价'
+    AutoRetainerCollect = '自动收放'
+    AutoBeastmaster = @('驯兽师', '练级', '抓怪', '图鉴')
+}
 $sums = [Text.Encoding]::UTF8.GetString((Read-Artifact 'SHA256SUMS')) -split '\r?\n'
 if ($items.Length -ne $expected.Count) { throw 'Incorrect number of plugins.' }
 
@@ -52,7 +57,7 @@ foreach ($p in $items) {
         $p.DownloadLinkInstall -cne "$base/$path" -or $p.DownloadLinkUpdate -cne "$base/$path") {
         throw "Invalid entry for $id."
     }
-    $queries = @('krydom', $id, $expected[$id])
+    $queries = @('krydom', $id) + @($expected[$id])
     foreach ($term in $queries) {
         $query = $searchType.GetConstructors($flags)[0].Invoke(@($term))
         if ($score.Invoke($query, @($p)) -le 0) { throw "No search match for $term in $id." }
@@ -78,6 +83,15 @@ foreach ($p in $items) {
                     if ($dll.Name.Name -cne $id -or $dll.Name.Version -ne $p.AssemblyVersion) { throw "Wrong assembly for $id." }
                     $apiRef = $dll.MainModule.AssemblyReferences | Where-Object Name -eq 'Dalamud'
                     if ($apiRef.Version.Major -ne $p.DalamudApiLevel) { throw "API mismatch for $id." }
+                    if ($id -eq 'AutoBeastmaster') {
+                        foreach ($file in @('Bestiary.json', 'Camps.json')) {
+                            $resource = $dll.MainModule.Resources | Where-Object Name -CEQ "ABM.$file"
+                            $data = [IO.File]::ReadAllBytes("$root/src/$id/Data/$file")
+                            if (!$resource -or ![Linq.Enumerable]::SequenceEqual[byte]($data, $resource.GetResourceData())) {
+                                throw "Packaged $file does not match source."
+                            }
+                        }
+                    }
                 } finally { $dll.Dispose() }
             } elseif ($entry.FullName -eq "$id.deps.json") {
                 $deps = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json -AsHashtable

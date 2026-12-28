@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+dev/
+*.user
+*.pdb
+*.dll
+*.zip
+*.deps.json
+SHA256SUMS

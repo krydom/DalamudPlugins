@@ -1,0 +1,80 @@
+using Lumina;
+using Lumina.Excel;
+using Lumina.Data;
+using Lumina.Excel.Sheets;
+using AutoBeastmaster.Core;
+using System.Reflection;
+using System.Text.Json;
+
+using var game = new GameData(args[0], new LuminaOptions
+{
+    DefaultExcelLanguage = Language.ChineseSimplified,
+    PanicOnSheetChecksumMismatch = false,
+    LoadMultithreaded = true
+});
+ExcelSheet<T> Sheet<T>() where T : struct, IExcelRow<T> => game.GetExcelSheet<T>()!;
+var failures = 0;
+void Check(bool ok, string label)
+{
+    if (ok)
+        return;
+    ++failures;
+    Console.WriteLine("FAIL  " + label);
+}
+Catalog.Validate();
+var job = Sheet<ClassJob>().GetRow(43);
+Console.WriteLine($"CN 43 {job.Abbreviation}  {job.Name}");
+Check(job.Abbreviation.ToString() == "BST" || job.Name.ToString() == "驯兽师", "job");
+foreach (var (i, lv, name) in new (uint, int, string)[] { (44879, 1, "碎击斩"), (44880, 1, "捕获"), (44881, 1, "一号兽笛"), (44883, 2, "碎咬斧"), (44885, 12, "裂盾劈") })
+{
+    var a = Sheet<Lumina.Excel.Sheets.Action>().GetRow(i);
+    Check(a.ClassJob.RowId == 43 && a.ClassJobLevel == lv && a.Name.ToString() == name && !a.IsPvP, $"{i} {a.Name} {a.ClassJob.RowId} {a.ClassJobLevel}");
+}
+Check(Sheet<PetAction>().GetRow(1).Name.ToString() == "回收", "回收");
+Check(Sheet<Status>().GetRow(4626).Name.ToString() == "待捕获", "捕获标记");
+var vendor = Sheet<ENpcBase>().GetRow(1059408);
+Check(Sheet<ENpcResident>().GetRow(1059408).Singular.ToString() == "科纳格流派商人" && vendor.ENpcData.Any(a => a.RowId == 1771019) && vendor.ENpcData.Any(a => a.RowId == 1771020), "merchant");
+var place = Sheet<Level>().GetRow(12564691);
+Check(place.Object.RowId == 1059408 && place.Territory.RowId == 148 && Math.Abs(place.X - 21.3157) < .01 && Math.Abs(place.Z - 59.8646) < .01, "vendor position");
+foreach (var b in Catalog.Book)
+{
+    var p = Sheet<XBMPet>().GetRow((uint)b.Id);
+    string name = Sheet<Pet>().GetRow((uint)p.Unknown4).Name.ToString();
+    Check(name == b.Name, $"{b.Id} {name} != {b.Name}");
+    if (b.Jar != 0)
+        Check(Sheet<Item>().GetRow(b.Jar).Name.ToString() == "科纳格壶：" + name, $"jar {name}");
+    if (b.Cost > 0)
+    {
+        var shop = Sheet<SpecialShop>().GetRow(b.Crystal == 51734 ? 1771019u : 1771020u);
+        Check(shop.Item.Any(row => row.ReceiveItems.Any(i => i.Item.RowId == b.Jar && i.ReceiveCount == 1) &&
+            row.Quest.RowId == b.Quest && row.ItemCosts.Any(c => c.ItemCost.RowId == b.Crystal && c.CurrencyCost == b.Cost)), $"shop {b.Id}");
+        Check(Sheet<Quest>().GetRow(b.Quest).Name.ToString() == b.Requirement, $"quest {b.Id}");
+    }
+    foreach (var n in b.NameIds)
+        Check(b.Target.Contains(Sheet<BNpcName>().GetRow(n).Singular.ToString()), $"source {b.Id}/{n}");
+    foreach (var d in b.Duties)
+    {
+        Check(Sheet<BNpcName>().GetRow(d.NameId).Singular.ToString() == d.Target, $"duty name {d.Zone}/{d.NameId}");
+        Check(Sheet<TerritoryType>().GetRow(d.Zone).ContentFinderCondition.RowId > 0, $"duty zone {d.Zone}");
+    }
+    foreach (var id in b.Fates)
+        Check(Sheet<Fate>().GetRow(id).ClassJobLevel == b.Level, $"FATE {id}");
+}
+foreach (var z in Catalog.Camps.Select(c => c.Zone).Union(Catalog.Book.Where(b => b.Zone != 0).Select(b => b.Zone)))
+{
+    var t = Sheet<TerritoryType>().GetRow(z);
+    var m = t.Map.Value;
+    Check(t.PlaceName.Value.Name.ToString() == Catalog.Place(z) && m.SizeFactor == 100 && m.OffsetX == 0 && m.OffsetY == 0, $"zone {z}");
+    Check(Sheet<Aetheryte>().Any(a => a.Territory.RowId == z && a.IsAetheryte), $"teleport {z}");
+}
+foreach (var n in Catalog.Camps.Select(c => c.NameId).Distinct())
+    Check(Sheet<BNpcName>().GetRow(n).Singular.ToString().Length != 0 && n != 541, $"camp {n}");
+Console.WriteLine($"CN data · {Catalog.Book.Length} species / {Catalog.Camps.Length} camps / {Catalog.Book.Sum(b => b.Duties.Length)} duty targets / {Catalog.Book.Count(b => b.Jar > 0)} jars / {failures} errors");
+if (args.Length > 1)
+{
+    var dir = args[1];
+    Directory.CreateDirectory(dir);
+    File.WriteAllLines(Path.Combine(dir, "names.tsv"), Sheet<BNpcName>().Select(x => $"{x.RowId}\t{x.Singular}"));
+    File.WriteAllLines(Path.Combine(dir, "extra.txt"), Sheet<XBMPet>().Where(x => x.RowId is >= 1 and <= 50).Select(x => $"B {x.RowId} {Sheet<Pet>().GetRow((uint)x.Unknown4).Name}"));
+}
+return failures > 0 ? 1 : 0;

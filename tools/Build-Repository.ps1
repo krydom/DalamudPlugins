@@ -75,8 +75,8 @@ function New-InstallArchive([string]$name, [string]$version, [string]$directory,
 
 $entries = @()
 $hashes = @()
-foreach ($name in @('AutoCarrot','AutoMarket','AutoRetainerCollect')) {
-    $directory = "$root/src/$name"
+foreach ($name in @('AutoCarrot','AutoMarket','AutoRetainerCollect','AutoBeastmaster')) {
+    $directory = (Resolve-Path -LiteralPath "$root/src/$name").Path
     $manifest = Get-Content "$directory/$name.json" -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
     $version = $manifest.AssemblyVersion
     if ($manifest.InternalName -cne $name -or $version -notmatch '^\d+\.\d+\.\d+\.\d+$' -or $manifest.DalamudApiLevel -ne $api) {
