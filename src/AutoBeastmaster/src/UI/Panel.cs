@@ -191,10 +191,11 @@ internal sealed class Panel(Plugin plugin)
         ImGui.Separator();
         Gap();
         ImGui.TextColored(Mint, "移动与传送");
-        ImGui.TextDisabled("自动脱困已启用 · 地面跳跃、两侧绕行、失败换点");
+        ImGui.TextDisabled("自动脱困已启用 · 地面绕行、空中换落点、失败换目标");
         changed |= ImGui.Checkbox("随机坐骑", ref O.Ride);
         Line();
         changed |= ImGui.Checkbox("解锁后飞行", ref O.Fly);
+        Hint("飞行时先确认脚下可以降落。崖壁、桥边等处无法落地时会寻找附近的可行走地面。");
         Line();
         changed |= ImGui.Checkbox("跨图传送", ref O.Teleport);
         changed |= Slider("单次运行传送上限", ref O.MaxTransfers, 0, 200);

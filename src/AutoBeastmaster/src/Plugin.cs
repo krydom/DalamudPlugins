@@ -44,7 +44,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Navigator nav;
     private readonly Actions actions = new();
     private readonly Vnavmesh path;
-    private long nextTick, lastLand, lastSync;
+    private long nextTick, lastSync;
+    private Landing? landing;
     private uint lastZone;
     private ulong runOwner;
     private bool disposed;
@@ -207,7 +208,7 @@ public sealed class Plugin : IDalamudPlugin
         Paused = false;
         if (spend != 0)
             Log($"本次允许兑换 {string.Join("、", Catalog.Book.Where(b => (spend & b.Bit) != 0).Select(b => b.Name))}");
-        lastLand = lastSync = 0;
+        lastSync = 0;
         lastZone = w.Zone;
         runOwner = w.Owner;
         Status = $"已开始 · {Task.Purpose}";
@@ -229,7 +230,7 @@ public sealed class Plugin : IDalamudPlugin
         if (!on)
         {
             Task.Resume(Environment.TickCount64);
-            lastLand = lastSync = 0;
+            lastSync = 0;
         }
         Status = on ? "已暂停 · 不再发起移动或技能" : "继续运行";
         Detail = "";
@@ -237,6 +238,7 @@ public sealed class Plugin : IDalamudPlugin
     }
     private void CancelMovement()
     {
+        landing = null;
         try
         {
             nav.Stop();
@@ -316,19 +318,26 @@ public sealed class Plugin : IDalamudPlugin
                 Stop(a.Status);
                 return;
             }
-            if (!Frame.Mounted)
-                lastLand = 0;
+            if (landing != null && !landing.Applies(Frame, a))
+                landing = null;
             if (Frame.Synced != 0 || Frame.Inside == 0)
                 lastSync = 0;
-            if (a.Verb == Verb.Move)
+            if (a.Verb is Verb.Move or Verb.Land)
             {
                 actions.Reset();
-                var state = nav.Move(Frame, a);
-                Detail = nav.Detail;
+                if (a.Verb == Verb.Land)
+                    landing ??= new(Frame, a, nav, path, Actions.TryDismount, Log, run.Mode != Mode.Jars);
+                if (landing != null)
+                    Status = "降落并下坐骑";
+                var state = landing?.Tick(Frame) ?? nav.Move(Frame, a);
+                Detail = landing?.Detail ?? nav.Detail;
                 if (state == NavState.Halt)
                     Stop(Detail);
                 else if (state == NavState.RetryOther)
-                    run.Failed(Frame, a, Detail);
+                {
+                    landing = null;
+                    run.Failed(Frame, a with { Verb = Verb.Move }, Detail);
+                }
                 return;
             }
             nav.Stop();
@@ -343,16 +352,6 @@ public sealed class Plugin : IDalamudPlugin
                 client.RefreshBag();
                 shop = new(a, Frame);
                 return;
-            }
-            if (a.Verb == Verb.Land)
-            {
-                if (lastLand == 0)
-                    lastLand = now;
-                if (now - lastLand > 16000)
-                {
-                    Stop("降落超时，请移动到可落地区域");
-                    return;
-                }
             }
             if (a.Verb == Verb.Sync)
             {

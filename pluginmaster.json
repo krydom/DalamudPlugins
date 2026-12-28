@@ -84,7 +84,7 @@
     "Author": "krydom",
     "Name": "AutoBeastmaster · 驯兽师",
     "InternalName": "AutoBeastmaster",
-    "AssemblyVersion": "1.0.1.0",
+    "AssemblyVersion": "1.0.2.0",
     "DalamudApiLevel": 15,
     "ApplicableVersion": "any",
     "Punchline": "国服驯兽师 1–50 级练级、野外捕获、图鉴查缺与副本捕获辅助。",
@@ -100,12 +100,12 @@
     ],
     "LoadRequiredState": 0,
     "CanUnloadAsync": false,
-    "Changelog": "增加技力、兽心协作与魔兽技能循环，保护捕获目标。修复 vnavmesh 重算误判，增加跳跃、侧向绕行和失败换点，主面板常驻红色停止按钮。",
+    "Changelog": "修复飞入临危受命边缘就原地降落导致超时的问题。降落前核对脚下地面与客户端判定，崖边、桥下或跳下未生效时自动换落点，连续失败后跳过当前野外目标。",
     "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoBeastmaster",
     "AcceptsFeedback": false,
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoBeastmaster/1.0.1.0.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoBeastmaster/1.0.1.0.zip",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoBeastmaster/1.0.2.0.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoBeastmaster/1.0.2.0.zip",
     "DownloadCount": 0,
-    "LastUpdate": 1798447010
+    "LastUpdate": 1798448470
   }
 ]

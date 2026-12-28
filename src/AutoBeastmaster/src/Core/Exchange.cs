@@ -67,7 +67,7 @@ internal sealed partial class Runner
         if (Site.Distance(w.Position, Exchange.Position) > 2.7 || Math.Abs(w.Position.Y - Exchange.Position.Y) > 4)
             return Go(w, Exchange.Position, "merchant", "前往科纳格流派商人");
         if (w.Mounted)
-            return Land();
+            return Land(Exchange.Position, "merchant");
         var b = Catalog.Book.First(b => (need & b.Bit) != 0);
         return new(Verb.Exchange, $"兑换 {b.Name} · {b.Price}", (ulong)b.Id, b.Jar);
     }

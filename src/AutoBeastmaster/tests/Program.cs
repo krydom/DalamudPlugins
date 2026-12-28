@@ -690,6 +690,150 @@ Ok(Skill.Combo(1, Skill.Smash) == Skill.Smash && Skill.Combo(2, Skill.Smash) == 
         r.Failed(w, a, "blocked");
     Ok(r.Decide(w).Verb == Verb.Stop, "repeated failures at same obstacle stop");
 }
+// Flying through the edge of a FATE over a ravine is not arrival.
+{
+    var e = new Event(123, "Bridge", 8, 12, 200, 10, new(0, 12, 0), 45, false, true);
+    var rim = Base(8, 134) with { Position = new(34, 27, 0), Mounted = true, Flying = true,
+        Events = [e], Inside = e.Id, AirGround = null };
+    var r = New(rim, Mode.Level);
+    var approach = r.Decide(rim);
+    Ok(approach.Verb == Verb.Move && approach.Fly && approach.Point == e.Position, "FATE rim: continue toward center");
+    var w = rim with { Position = new(5, 19, 0), Now = rim.Now + 3000 };
+    var a = r.Decide(w);
+    Ok(a.Verb == Verb.Land && a.Point == e.Position && a.Key == approach.Key, "FATE landing anchored to encounter");
+    var api = new PathStub();
+    var nav = new Navigator(api);
+    int sent = 0;
+    var land = new Landing(w, a, nav, api, _ => { ++sent; return true; }, _ => { });
+    World At(int dt) => w with { Now = w.Now + dt };
+    // Bridge center has riverbed below; one side has a narrow ledge.
+    api.Surface = p => new Vector3(p.X, p.X < 1.5f || p.X >= 4.9f ? 1 : 12, p.Z);
+    Ok(land.Tick(w) == NavState.Moving && sent == 0, "brake before checking ground");
+    Ok(land.Tick(At(400)) == NavState.Moving && sent == 0 && api.AirRoute &&
+        api.Goal.Y == 13.2f && api.Goal.Z > 2 && api.Goal.X < 4, "skip lower floor and cliff, choose supported surface");
+    api.PendingPath.SetResult([api.Goal]);
+    land.Tick(At(600));
+    Ok(api.Running && sent == 0, "follow validated landing path");
+    land.Tick(At(800) with { Position = api.Goal + Vector3.UnitY * 8 });
+    Ok(api.Running && sent == 0, "XZ alone is insufficient to dismount");
+    var first = api.Goal;
+    w = w with { Position = first };
+    land.Tick(At(1200));
+    Ok(!api.Running && sent == 0, "stop before dismount");
+    land.Tick(At(1600));
+    Ok(sent == 0 && Site.Distance(first, api.Goal) > 2.5f, "no client approval => new spot");
+    api.PendingPath.SetResult([api.Goal]);
+    land.Tick(At(1800));
+    w = w with { Position = api.Goal, AirGround = api.Goal - Vector3.UnitY * 1.2f };
+    land.Tick(At(2200));
+    land.Tick(At(2600));
+    land.Tick(At(2850));
+    Ok(sent == 1 && !api.Running, "one request on approved ground, then wait for state");
+    var outside = At(2950) with { Position = new(10, 13, 0) };
+    Ok(land.Applies(outside, r.Decide(outside)), "landing persists beyond initial arrival radius");
+    Ok(land.Applies(At(3000) with { Busy = true }, Order.Wait("mount transition")), "preserve across busy");
+    Ok(!land.Applies(At(3100) with { Zone = 135 }, a) && !land.Applies(At(3100), a with { Key = "other" }), "discard stale landing");
+    var grounded = At(3400) with { Flying = false, AirGround = null };
+    land.Tick(grounded);
+    Ok(sent == 2 && !api.Running, "on ground still mounted, complete dismount");
+    var foot = grounded with { Mounted = false, Enemies = [MobAt(202, 8, fate: e.Id) with { Position = grounded.Position }] };
+    Ok(!land.Applies(foot, a) && r.Decide(foot).Verb == Verb.Skill, "continue combat after landing");
+    api.Fault = true;
+    var blocked = new Landing(w, a, nav, api, _ => throw new Exception("wrong layer"), _ => { });
+    w = w with { Position = new(0, 2, 0), AirGround = new(0, 1, 0) };
+    blocked.Tick(w);
+    Ok(blocked.Tick(At(450)) == NavState.RetryOther, "cannot land under bridge, skip FATE");
+    r.Failed(w, a with { Verb = Verb.Move }, blocked.Detail);
+    var after = r.Decide(At(750));
+    Ok(after.Verb != Verb.Stop && after.Key != a.Key, "FATE excluded, leveling continues");
+}
+// Acknowledged and rejected requests both require a bounded fallback.
+foreach (bool accepted in new[] { false, true })
+{
+    var w = Base(8) with { Mounted = true, Flying = true, Position = new(1, 2, 0), AirGround = new(1, 1, 0) };
+    var a = new Order(Verb.Land, "land", Point: new(6, 1, 0), Key: "camp");
+    var api = new PathStub();
+    var nav = new Navigator(api);
+    int requests = 0;
+    var land = new Landing(w, a, nav, api, _ => { ++requests; return accepted; }, _ => { });
+    NavState Tick(int dt) => land.Tick(w with { Now = w.Now + dt });
+    Tick(0);
+    Tick(450);
+    Tick(1700);
+    Tick(3000);
+    Ok(requests == 2 && api.AirRoute && api.Goal.X == 6, "stale request reroute " + accepted);
+    var token = api.Token;
+    api.PendingPath.SetResult([api.Goal + Vector3.UnitY * 13]);
+    Tick(3300);
+    Ok(!api.Running, "reject high endpoint " + accepted);
+    Tick(3500);
+    Tick(3950);
+    Ok(api.Goal.X != 6 && api.Token != token && requests == 2, "failed path switches without retrying original " + accepted);
+    w = w with { AirGround = null };
+    var active = api.Token;
+    nav.Stop();
+    api.PendingPath.SetResult([api.Goal]);
+    Ok(active.IsCancellationRequested && !api.Running, "manual stop cancels landing path " + accepted);
+    var noMove = new Landing(w, a, nav, api, _ => false, _ => { }, false);
+    noMove.Tick(w);
+    Ok(noMove.Tick(w with { Now = w.Now + 400 }) == NavState.Halt && api.Token == active, "jar mode never auto-flies");
+    api.Running = true;
+    api.End = new(0, 3, 20);
+    Ok(Tick(4450) == NavState.Halt && api.Running, "yield to foreign path during landing");
+}
+{
+    var w = Base(8) with { Mounted = true, Flying = true, Position = new(0, 16, 0) };
+    var a = new Order(Verb.Land, "land", Point: new(0, 1, 0), Key: "e42");
+    var api = new PathStub();
+    var nav = new Navigator(api);
+    var land = new Landing(w, a, nav, api, _ => throw new Exception("not landable"), _ => { });
+    Ok(new Landing(w, a, nav, api, _ => false, _ => { }).Tick(w with { AirProbeMissing = true }) == NavState.Halt,
+        "missing capability does not exhaust targets");
+    var spots = new HashSet<Vector3>();
+    var state = NavState.Moving;
+    for (int dt = 0; dt < 25000 && state == NavState.Moving; dt += 200)
+    {
+        state = land.Tick(w with { Now = w.Now + dt });
+        if (api.AirRoute && api.PendingPath.TrySetResult([api.Goal]))
+            spots.Add(api.Goal);
+        if (api.Running)
+            w = w with { Position = api.Goal };
+    }
+    Ok(state == NavState.RetryOther && spots.Count == 5 && !api.Running, "bounded distinct attempts, no blind action");
+}
+{
+    var w = Base() with { Mounted = true, Flying = true, Position = new(0, 2, 0), AirGround = new(0, 1, 0) };
+    var api = new PathStub();
+    var nav = new Navigator(api);
+    var land = new Landing(w, new(Verb.Land, "travel", Point: w.Position, Project: true), nav, api, _ => true, _ => { });
+    land.Tick(w);
+    land.Tick(w with { Now = w.Now + 500 });
+    land.Tick(w with { Now = w.Now + 3000 });
+    Ok(api.AirRoute && Site.Distance(w.Position, api.Goal) > 2, "do not choose same XZ and height after acknowledged dismount fails");
+    var token = api.Token;
+    Ok(land.Tick(w with { Now = w.Now + 27000 }) == NavState.Halt && token.IsCancellationRequested,
+        "unanchored transfer timeout cannot advance a camp");
+}
+{
+    var b = Catalog.Book.First(x => x.Id == 2);
+    var w = Base(b.Level, b.Zone) with { Mounted = true, Flying = true, Position = new(0, 10, 0),
+        Enemies = [MobAt(b.NameIds.First(), b.Level)] };
+    var r = New(w, Mode.Collect, b.Bit);
+    var a = r.Decide(w);
+    Ok(a.Verb == Verb.Land && a.Target == w.Enemies[0].Id && a.Point == w.Enemies[0].Position, "landing preserves capture target");
+    var api = new PathStub { Surface = p => p + Vector3.UnitX * 5 };
+    var nav = new Navigator(api);
+    var land = new Landing(w, a, nav, api, _ => false, _ => { });
+    land.Tick(w);
+    Ok(land.Tick(w with { Now = w.Now + 400 }) == NavState.RetryOther && !api.AirRoute, "reject remote cliff snap");
+    r.Failed(w, a with { Verb = Verb.Move }, land.Detail);
+    Ok(r.Decide(w with { Now = w.Now + 600 }).Target != a.Target, "unlandable capture temporarily skipped");
+    w = w with { Flying = false };
+    int sent = 0;
+    var ground = new Landing(w, a, nav, api, _ => { ++sent; return true; }, _ => { });
+    ground.Tick(w);
+    Ok(sent == 1 && !api.AirRoute, "ordinary ground dismount needs no air probe");
+}
 // Simulated run with fresh state on every observation. The harness supplies
 // a level on each grind kill, each actual territory change, the nine special
 // jars and the server's independent bestiary bit after a marked kill.
@@ -824,10 +968,13 @@ sealed class PathStub : IPathApi
     }
     public CancellationToken Token;
     public TaskCompletionSource<List<Vector3>> PendingPath = new();
-    public Vector3? Floor(Vector3 p, float r) => Fault ? null : new(p.X, 1, p.Z);
+    public bool AirRoute;
+    public Func<Vector3, Vector3?> Surface = p => new(p.X, 1, p.Z);
+    public Vector3? Floor(Vector3 p, float r) => Fault ? null : Surface(p);
     public Vector3? Near(Vector3 p, float r, float h) => Fault ? null : p;
     public Task<List<Vector3>> Find(Vector3 a, Vector3 b, bool fly, CancellationToken token)
     {
+        AirRoute = fly;
         Token = token;
         Goal = b;
         PendingPath = new();

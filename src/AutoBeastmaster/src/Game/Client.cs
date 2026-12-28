@@ -20,7 +20,7 @@ namespace AutoBeastmaster.Game;
 // snapshots across ticks, never an object-table wrapper or client pointer.
 internal sealed unsafe class Client
 {
-    private long travelCheck, bookCheck, bagCheck;
+    private long travelCheck, bookCheck, bagCheck, mountedAt;
     private ulong owner, known, jars, canTrade;
     private int low, high;
     private uint area;
@@ -96,6 +96,10 @@ internal sealed unsafe class Client
             Dead = pc.IsDead || Flagged(Flag.Unconscious),
             Selected = S.Targets.Target?.GameObjectId ?? 0,
         };
+        if (w.Mounted)
+            mountedAt = now;
+        else if (w.Flying || (now - mountedAt < 2500 && (Flagged(Flag.Jumping) || Flagged(Flag.Jumping61))))
+            w.Busy = true;
         if (w.Job != 43 || w.Blocked || w.Dead || w.Owner == 0)
             return w;
         var inv = InventoryManager.Instance();
@@ -132,6 +136,14 @@ internal sealed unsafe class Client
         w.High = high;
         if (w.Busy || w.Casting || !active)
             return w;
+        if (w.Mounted && w.Flying && !w.Duty)
+        {
+            // This probes the player's actual position, not a proposed destination.
+            w.AirProbeMissing = UIState.MemberFunctionPointers.GetIsAirDismountable == null;
+            FFXIVClientStructs.FFXIV.Common.Math.Vector3 ground = default;
+            if (!w.AirProbeMissing && ui->GetIsAirDismountable(&ground))
+                w.AirGround = ground;
+        }
         if (now >= travelCheck && !w.Duty)
         {
             destinations = S.Aetherytes.Where(c => c.Ward == 0 && c.SubIndex == 0 && c.AetheryteId > 0)

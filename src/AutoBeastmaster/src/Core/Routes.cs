@@ -20,7 +20,7 @@ internal sealed partial class Runner
     private Order Travel(World w, uint z, string what)
     {
         if (w.Mounted)
-            return Land();
+            return Land(w.Position, "", true);
         if (!Accessible(w, z))
         {
             Exclude(z, "未解锁、传送次数或金币不足");
@@ -107,7 +107,7 @@ internal sealed partial class Runner
             return Go(w, spot.World, $"b{b.Id}-{idx}", status, true);
         }
         if (w.Mounted)
-            return Land();
+            return Land(spot.World, $"b{b.Id}-{idx}", true);
         if (atSite == 0)
             atSite = w.Now;
         if (w.Now - atSite > (b.Sites.Length == 1 ? 18000 : b.Hunt ? 2100 : 4500))
@@ -182,7 +182,7 @@ internal sealed partial class Runner
             return Go(w, camp.World, $"c{camp.Level}-{campIndex}", text, true);
         }
         if (w.Mounted)
-            return Land();
+            return Land(camp.World, $"c{camp.Level}-{campIndex}", true);
         if (atCamp == 0)
             atCamp = w.Now;
         if (w.Now - atCamp > 6500)
@@ -230,12 +230,15 @@ internal sealed partial class Runner
         }
         string text = $"临危受命 · {e.Name} {e.Progress}%";
         bool special = Catalog.Special.TryGetValue(e.Id, out var b);
+        // The edge of a FATE can be above a gorge, well before the route's end.
+        if (w.Mounted && w.Flying && Site.Distance(w.Position, e.Position) > 6)
+            return Go(w, e.Position, $"e{e.Id}", text);
         if (w.Inside != e.Id)
         {
             if (Site.Distance(w.Position, e.Position) < 4)
             {
                 if (w.Mounted)
-                    return Land();
+                    return Land(e.Position, $"e{e.Id}");
                 if (noTargetSince == 0)
                     noTargetSince = w.Now;
                 if (w.Now - noTargetSince > 8000)
@@ -245,7 +248,7 @@ internal sealed partial class Runner
             return Go(w, e.Position, $"e{e.Id}", text);
         }
         if (w.Mounted)
-            return Land();
+            return Land(e.Position, $"e{e.Id}");
         if (w.Level > e.Max && w.Synced != e.Id)
             return new(Verb.Sync, text + " · 等级同步", Id: e.Id);
         var enemy = w.Enemies.Where(m => m.Fate == e.Id && Available(w, m) &&

@@ -99,6 +99,8 @@ internal sealed record World
         get; init;
     }
     public bool Loading, Busy, Casting, Dead, Blocked, Duty, Mounted, Flying, CanFly, Combat;
+    public Vector3? AirGround;
+    public bool AirProbeMissing;
     public bool BookReady, Pet;
     public ulong Known, OwnedJars, Selected, CanTrade;
     public int Low, High;

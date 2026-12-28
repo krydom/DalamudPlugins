@@ -135,7 +135,10 @@ internal sealed partial class Runner
         if (w.Mounted)
         {
             if (w.Distance(m) <= m.Radius + 9 || Site.Distance(w.Position, m.Position) < 3)
-                return Land();
+            {
+                lastHit = w.Now;
+                return Land(m.Position, $"m{m.Id}", targetId: m.Id);
+            }
             return Go(w, m.Position, $"m{m.Id}", status, targetId: m.Id);
         }
         if (capture && o.RecallPet && w.Pet && !w.Combat && w.Now >= skipRecallUntil)

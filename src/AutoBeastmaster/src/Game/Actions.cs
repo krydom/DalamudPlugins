@@ -33,6 +33,18 @@ internal sealed unsafe class Actions
         return am->GetActionStatus(ActionType.GeneralAction, 2) == 0 && am->UseAction(ActionType.GeneralAction, 2);
     }
 
+    // Landing owns retries. A successful UseAction only acknowledges the request.
+    public static bool TryDismount(World w)
+    {
+        var am = ActionManager.Instance();
+        if (am == null || !w.Mounted || (w.Flying && w.AirGround == null) ||
+            w.Busy || w.Casting || w.Blocked || w.Loading || w.Duty || w.Dead || Client.Loading ||
+            S.Player.ContentId != w.Owner || S.Client.TerritoryType != w.Zone || S.Player.ClassJob.RowId != 43 ||
+            am->ActionQueued || am->AnimationLock > 0)
+            return false;
+        return am->GetActionStatus(ActionType.GeneralAction, 23) == 0 && am->UseAction(ActionType.GeneralAction, 23);
+    }
+
     public bool Poll(World w, Order a, Runner run, out string? halt)
     {
         halt = null;
@@ -68,11 +80,10 @@ internal sealed unsafe class Actions
         {
             Verb.Summon or Verb.Recall => 1800,
             Verb.Skill => 12500,
-            Verb.Land => 8000,
             _ => 5500
         }))
             return false;
-        if (a.Verb is Verb.Land or Verb.Skill or Verb.Sync)
+        if (a.Verb is Verb.Skill or Verb.Sync)
             halt = $"{a.Status} 超时 · {reason}";
         else
             run.Failed(w, a, reason);
@@ -88,7 +99,7 @@ internal sealed unsafe class Actions
         var am = ActionManager.Instance();
         if (pc == null || am == null || am->ActionQueued || am->AnimationLock > 0 || pc.IsDead)
             return false;
-        if (w.Combat && a.Verb is not (Verb.Skill or Verb.Sync or Verb.Land))
+        if (w.Combat && a.Verb is not (Verb.Skill or Verb.Sync))
             return false;
         if (w.Duty && (a.Verb != Verb.Skill || a.Id != Skill.Capture))
             return false;
@@ -109,12 +120,9 @@ internal sealed unsafe class Actions
                 reason = "传送不可用";
                 return tp->Teleport(a.Id, 0);
             case Verb.Mount:
-            case Verb.Land:
-                uint general = a.Verb == Verb.Mount ? 9u : 23u;
-                if ((a.Verb == Verb.Land) != w.Mounted)
-                    return false;
-                reason = general == 9 ? "不能骑乘，改用步行" : "无法降落，请移动到可落地区域";
-                return am->GetActionStatus(ActionType.GeneralAction, general) == 0 && am->UseAction(ActionType.GeneralAction, general);
+                reason = "不能骑乘，改用步行";
+                return !w.Mounted && am->GetActionStatus(ActionType.GeneralAction, 9) == 0 &&
+                    am->UseAction(ActionType.GeneralAction, 9);
             case Verb.Sync:
                 var fm = FateManager.Instance();
                 if (fm == null || fm->CurrentFate == null || fm->CurrentFate->FateId != a.Id || fm->SyncedFateId == a.Id ||

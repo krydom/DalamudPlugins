@@ -218,7 +218,7 @@ internal sealed partial class Runner
             }
             var b = Catalog.Book.FirstOrDefault(b => Need(w, b) && (o.UseJars || Mode == Mode.Jars || (submitted & b.Bit) != 0) && b.Jar > 0 && (w.OwnedJars & b.Bit) != 0 && !attemptedJars.Contains(b.Id));
             if (b != null)
-                return w.Mounted ? Land() : new(Verb.Item, $"使用科纳格壶 · {b.Name}", (ulong)b.Id, b.Jar);
+                return w.Mounted ? Land(w.Position, "", true) : new(Verb.Item, $"使用科纳格壶 · {b.Name}", (ulong)b.Id, b.Jar);
             if (Mode == Mode.Jars)
                 return Order.End($"没有更多可用的已持有科纳格壶，图鉴 {w.Count}/50");
         }
@@ -276,7 +276,6 @@ internal sealed partial class Runner
         nextAction = w.Now + (a.Verb switch
         {
             Verb.Mount => 2200,
-            Verb.Land => 900,
             Verb.Item => 1500,
             Verb.Sync => 1000,
             _ => 360
@@ -388,5 +387,6 @@ internal sealed partial class Runner
         if (goal == b)
             ClearGoal();
     }
-    private static Order Land() => new(Verb.Land, "降落并下坐骑");
+    private static Order Land(Vector3 point, string key, bool map = false, ulong targetId = 0)
+        => new(Verb.Land, "降落并下坐骑", targetId, Point: point, Key: key, Project: map);
 }

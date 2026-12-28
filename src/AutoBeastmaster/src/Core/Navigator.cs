@@ -157,6 +157,8 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
     private NavState Escape(World w, Order order, string reason)
     {
         Release();
+        if (order.Verb == Verb.Land)
+            return GiveUp(reason); // The landing controller will pick a different surface.
         // Alternate offsets are snapped to the mesh and pathfound independently.
         // Never move directly along a blind vector or jump while mounted.
         var dir = order.Point - w.Position;
@@ -192,7 +194,9 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
     public NavState Move(World w, Order order)
     {
         clock = w.Now;
-        if (order.Verb != Verb.Move || w.Loading || w.Duty || w.Dead || w.Job != 43 || w.Blocked || w.Busy || w.Casting)
+        bool landing = order.Verb == Verb.Land;
+        if ((landing ? !w.Mounted || !w.Flying : order.Verb != Verb.Move) ||
+            w.Loading || w.Duty || w.Dead || w.Job != 43 || w.Blocked || w.Busy || w.Casting)
             return Conflict("当前状态不允许移动");
         if (!api.Ready)
         {
@@ -276,6 +280,7 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
                 return NavState.Moving;
             }
         }
+        NavState Unreachable(string reason) => landing ? GiveUp(reason) : Trouble(w, reason);
         if (job != null)
         {
             if (!job.IsCompleted)
@@ -285,16 +290,17 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
                 return NavState.Moving;
             }
             if (!job.IsCompletedSuccessfully)
-                return detour ? Escape(w, order, "绕行不可达") : Trouble(w, "未计算出路径");
+                return detour ? Escape(w, order, "绕行不可达") : Unreachable("未计算出路径");
             var path = job.Result;
             job = null;
             cancel?.Dispose();
             cancel = null;
             if (path == null || path.Count == 0 || path.Any(v => !float.IsFinite(v.LengthSquared())) ||
+                (landing && Vector3.Distance(path[^1], destination) > 1.4f) ||
                 Site.Distance(path[^1], destination) > (detour ? 1.6f : 3) ||
                 detour && (Remaining(w.Position, path, airborne) > 14 ||
                     path.Any(p => Math.Abs(p.Y - w.Position.Y) > 3.5f)))
-                return detour ? Escape(w, order, "绕行跨度过大") : Trouble(w, "终点不可达");
+                return detour ? Escape(w, order, "绕行跨度过大") : Unreachable("终点不可达");
             if (Vector3.DistanceSquared(last, w.Position) > 225)
                 return Trouble(w, "寻路起点已改变");
             endpoint = path[^1];
@@ -307,6 +313,9 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
             return NavState.Moving;
         }
         requested = order.Point;
+        // Never snap an already checked landing surface to a different floor.
+        if (landing)
+            return Start(w, requested, true, false);
         float r = 2.5f + retries * 2.4f;
         Vector3? dest = order.Project
             ? api.Floor(new(requested.X, 1024, requested.Z), r) ?? api.Near(requested, r, 1024)
