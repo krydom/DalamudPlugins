@@ -701,6 +701,135 @@ Ok(Skill.Combo(1, Skill.Smash) == Skill.Smash && Skill.Combo(2, Skill.Smash) == 
     Ok(brief.Id == Skill.Capture && brief.Extras == null && Skill.Select(brief, false, 0, id => id != Skill.Capture) == 0,
         "brief capture reach fluctuation cannot fall back to lethal attack");
 }
+// A bat can die to the first combo after an early full-health mark. Retain
+// the exact death through the action lock, then protect only that species.
+{
+    var bat = Catalog.Entry(19);
+    var mob = MobAt(bat.NameIds[0], 7);
+    var w = Base(12, bat.Zone) with { Enemies = [mob] };
+    var r = New(w, Mode.Collect, bat.Bit);
+    var first = r.Decide(w);
+    Ok(first.Id == Skill.Capture, "bat pre-marked at full HP");
+    r.Accepted(w, first);
+    var tagged = mob with { Marked = true, Free = false, Fighting = true, Aggro = true, Hp = 74 };
+    var swing = w with { Now = w.Now + 2500, Combat = true, Enemies = [tagged], Combo = Skill.Bite };
+    var hit = r.Decide(swing);
+    Ok(hit.Id == Skill.Split, "ordinary combo after initial bat mark");
+    r.Accepted(swing, hit);
+    Ok(r.WatchedTarget == mob.Id, "observe exactly the pre-marked target");
+    var died = w with { Now = swing.Now + 150, Enemies = [], DefeatedTarget = mob.Id };
+    Ok(r.Decide(died).Verb == Verb.Wait, "corpse visible for one tick during action lock");
+    var gone = w with { Now = swing.Now + 750, Enemies = [] };
+    Ok(r.Decide(gone).Verb == Verb.Wait, "allow delayed bestiary update");
+    var nextBat = mob with { Id = 500 };
+    var next = w with { Now = gone.Now + 2800, Enemies = [nextBat] };
+    var retry = r.Decide(next);
+    Ok(r.CaptureOnly == bat.Bit && retry.Id == Skill.Capture, "pre-marked bat killed above threshold is remembered");
+    r.Accepted(next, retry);
+    var saved = r.CaptureOnly;
+    int elapsed = 0;
+    World BatAt(uint hp, int ms, bool marked = true) => next with
+    {
+        Now = next.Now + ms, Combat = true, Combo = Skill.Smash, Gauge = new(250, 250, 2, true, 0, 0, 0, 0),
+        Enemies = [tagged with { Id = nextBat.Id, Hp = hp, Marked = marked }]
+    };
+    foreach (uint hp in new uint[] { 85, 64, 40, 25, 20, 9, 2, 1 })
+    {
+        var frame = BatAt(hp, elapsed += 2500);
+        var pressure = r.Decide(frame);
+        Ok(pressure.Id == Skill.Capture && pressure.Extras == null &&
+            Skill.Select(pressure, false, 0, id => id != Skill.Capture) == 0, "only nonlethal hits at " + hp);
+        r.Accepted(frame, pressure);
+    }
+    Ok(r.Decide(BatAt(1, elapsed + 500, false)).Verb == Verb.Wait, "no finisher without own mark at 1 HP");
+    var ready = BatAt(1, elapsed + 2600);
+    var finish = r.Decide(ready);
+    Ok(finish.Id == Skill.Bite && finish.Extras == null, "single-target finisher at 1 HP after refresh");
+    r.Accepted(ready, finish);
+    Ok(r.WatchedTarget == 0, "intentional finisher is never a premature kill");
+    var unlocked = next with { Now = ready.Now + 1000, Enemies = [], Known = w.Known | bat.Bit };
+    Ok(r.Decide(unlocked).Verb == Verb.Stop && r.CaptureOnly == 0, "clear protection when the book confirms");
+    var restart = new Runner(Mode.Together, new(), next, Catalog.All, _ => { }, captureOnly: saved);
+    Ok(restart.Decide(BatAt(75, 500)).Id == Skill.Capture, "same character restart retains protection");
+    var other = new Runner(Mode.Together, new(), next, Catalog.All, _ => { }, captureOnly: saved);
+    var dodo = Catalog.Entry(6);
+    Ok(other.Decide(BatAt(75, 500) with { Enemies = [tagged with { NameId = dodo.NameIds[0] }] }).Id == Skill.Bite,
+        "other species unchanged");
+    var leveling = new Runner(Mode.Level, new(), next, Catalog.All, _ => { }, captureOnly: saved);
+    Ok(leveling.Decide(BatAt(80, 500)).Id == Skill.Bite, "leveling only ignores capture memory");
+}
+// No corpse snapshot. A recent XP gain or level-up after the mob disappears
+// can corroborate a kill. Unrelated IDs and missing frames alone cannot.
+{
+    var b = Catalog.Entry(9);
+    var mob = MobAt(b.NameIds[0], 10);
+    var w = Base(10, b.Zone) with { Enemies = [mob] };
+    var absent = w with { Now = w.Now + 750, Enemies = [] };
+    ulong Learned(World after, uint action = Skill.Smash)
+    {
+        var r = New(w, Mode.Collect, b.Bit);
+        r.Accepted(w, r.Decide(w) with { Id = action });
+        r.Decide(after);
+        r.Decide(after with { Now = after.Now + 2800, Enemies = [mob with { Id = 433 }] });
+        return r.CaptureOnly;
+    }
+    Ok(Learned(absent with { Exp = 32 }) == b.Bit, "XP confirms a one-shot before first mark");
+    Ok(Learned(absent with { Level = 11, Effective = 11 }, Skill.Bite) == b.Bit, "level-up confirms early kill");
+    Ok(Learned(absent) == 0 && Learned(absent with { DefeatedTarget = mob.Id + 1 }) == 0, "not just disappearance");
+    Ok(Learned(absent with { Known = w.Known | b.Bit, DefeatedTarget = mob.Id }) == 0, "successful catch needs no protection");
+    Ok(Learned(absent with { Now = w.Now + 6000, Exp = 20 }) == 0, "stale XP is not evidence");
+    Ok(Learned(absent with { DefeatedTarget = mob.Id }, Skill.Avalanche) == 0, "burst does not imply combo is lethal");
+    var r = New(w, Mode.Collect, b.Bit);
+    r.Accepted(w, r.Decide(w));
+    r.Decide(absent with { Exp = 30 });
+    var back = w with { Now = w.Now + 1300, Exp = 30, Combat = true,
+        Enemies = [mob with { Aggro = true, Fighting = true, Free = false, Hp = 35 }] };
+    Ok(r.Decide(back).Id == Skill.Smash && r.CaptureOnly == 0, "living target reappears after an unrelated reward");
+    r.Decide(absent with { Exp = 30, Now = back.Now + 1000 });
+    r.Decide(absent with { Exp = 30, Now = back.Now + 4000 });
+    Ok(r.CaptureOnly == 0, "unrelated XP cannot be reused on later disappearance");
+    var delayed = New(w, Mode.Collect, b.Bit);
+    delayed.Accepted(w, delayed.Decide(w));
+    delayed.Decide(absent with { Combat = true });
+    delayed.Decide(absent with { Combat = true, Now = w.Now + 1500 });
+    delayed.Decide(absent with { Exp = 32, Now = w.Now + 2000 });
+    delayed.Decide(absent with { Exp = 32, Now = w.Now + 5000 });
+    Ok(delayed.CaptureOnly == b.Bit, "wait for delayed combat flag and XP");
+}
+// Recalling the companion and applying a ranged mark can precede hate by
+// several frames. Never send the return horn or lose the target in this gap.
+{
+    var w = Base(12) with { Pet = true, Enemies = [MobAt(37)] };
+    var r = new Runner(Mode.Collect, new Options(), w, 4, _ => { }, captureOnly: 4);
+    var recall = r.Decide(w);
+    Ok(recall.Verb == Verb.Recall, "recall before continuous pressure");
+    r.Accepted(w, recall);
+    var alone = w with { Now = w.Now + 1200, Pet = false, ActiveHorn = 0 };
+    r.Accepted(alone, r.Decide(alone));
+    var marked = MobAt(37, free: false) with { Marked = true, Hp = 47, Aggro = false };
+    var transient = alone with { Now = alone.Now + 690, Enemies = [marked] };
+    Ok(r.Decide(transient).Verb == Verb.Wait, "no premature horn while hate is delayed");
+    var fighting = transient with { Combat = true, Now = alone.Now + 2500, Enemies = [marked with { Aggro = true }] };
+    Ok(r.Decide(fighting).Id == Skill.Capture, "return to nonlethal action after hate updates");
+    var after = alone with { Now = fighting.Now + 5000, Known = 6, Enemies = [] };
+    Ok(r.Decide(after).Verb == Verb.Summon && r.CaptureOnly == 0, "restore the companion after actual unlock");
+}
+// A proper low mark followed by a normal failed capture roll is not an overkill.
+{
+    var b = Catalog.Entry(9);
+    var mob = MobAt(b.NameIds[0], 10, free: false) with { Hp = 15 };
+    var w = Base(10, b.Zone) with { Combat = true, Enemies = [mob] };
+    var r = New(w, Mode.Collect, b.Bit);
+    r.Accepted(w, r.Decide(w));
+    var tagged = w with { Now = w.Now + 2500, Enemies = [mob with { Marked = true }] };
+    var finisher = r.Decide(tagged);
+    Ok(finisher.Id == Skill.Smash, "ordinary finish after low mark");
+    r.Accepted(tagged, finisher);
+    var lost = tagged with { Now = tagged.Now + 500, Exp = 40, Combat = false, Enemies = [], DefeatedTarget = mob.Id };
+    r.Decide(lost);
+    r.Decide(lost with { Now = lost.Now + 3000 });
+    Ok(r.CaptureOnly == 0, "normal capture roll failure keeps ordinary strategy");
+}
 // Small range/LoS fluctuations must not turn each GCD into several new paths.
 {
     var enemy = MobAt(501, 9, free: false) with { Position = new(3.1f, 0, 0) };

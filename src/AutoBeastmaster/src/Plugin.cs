@@ -14,6 +14,7 @@ internal sealed class Configuration : IPluginConfiguration
     public int Version { get; set; } = 1;
     public Options Options { get; set; } = new();
     public HashSet<int> Skip { get; set; } = [];
+    public Dictionary<ulong, ulong> CaptureOnlyByCharacter { get; set; } = [];
     public ulong Selection => Catalog.All & ~Skip.Where(i => i is >= 1 and <= 50).Aggregate(0UL, (bits, i) => bits | (1UL << i));
 }
 
@@ -67,6 +68,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         Config.Options.Normalize();
         Config.Skip ??= [];
+        Config.CaptureOnlyByCharacter ??= [];
         path = new(pi);
         nav = new(path, Actions.TryJump, Log, Actions.TryMount);
         panel = new(this);
@@ -149,6 +151,16 @@ public sealed class Plugin : IDalamudPlugin
         Config.Options.Normalize();
         S.Pi.SavePluginConfig(Config);
     }
+    internal void SaveCaptureOnly(ulong character, ulong mask)
+    {
+        if (character == 0 || Config.CaptureOnlyByCharacter.GetValueOrDefault(character) == mask)
+            return;
+        if (mask == 0)
+            Config.CaptureOnlyByCharacter.Remove(character);
+        else
+            Config.CaptureOnlyByCharacter[character] = mask;
+        Save();
+    }
     internal void Start(Mode mode, int specific = 0)
     {
         if (Running)
@@ -211,7 +223,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         Save();
         actions.ClearSkill();
-        Task = new(mode, Config.Options, w, mask, Log, spend);
+        Task = new(mode, Config.Options, w, mask, Log, spend, Config.CaptureOnlyByCharacter.GetValueOrDefault(w.Owner));
         Paused = false;
         if (spend != 0)
             Log($"本次允许兑换 {string.Join("、", Catalog.Book.Where(b => (spend & b.Bit) != 0).Select(b => b.Name))}");
@@ -285,7 +297,7 @@ public sealed class Plugin : IDalamudPlugin
             if (now < nextTick || (!Running && !panel.Open))
                 return;
             nextTick = now + (Running && !Paused ? 160 : 950);
-            Frame = client.Read(Running && !Paused);
+            Frame = client.Read(Running && !Paused, Task?.WatchedTarget ?? 0);
             if (pending is { } p)
                 Begin(Frame, p.mode, p.mask, p.spend, p.owner);
             var run = Task;
@@ -318,6 +330,7 @@ public sealed class Plugin : IDalamudPlugin
                 return;
             }
             var a = run.Decide(Frame);
+            SaveCaptureOnly(runOwner, run.CaptureOnly);
             Status = a.Status;
             Detail = "";
             if (a.Verb == Verb.Stop)

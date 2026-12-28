@@ -54,7 +54,7 @@ internal sealed unsafe class Client
         }
     }
     public void RefreshBag() => bagCheck = bookCheck = 0;
-    public World Read(bool active)
+    public World Read(bool active, ulong watchedTarget)
     {
         long now = Environment.TickCount64;
         if (Loading)
@@ -116,6 +116,11 @@ internal sealed unsafe class Client
             EmptySlots = (int)inv->GetEmptySlotsInBag(),
             Gil = inv->GetGil()
         };
+        // A dead NPC is deliberately absent from the attackable list below.
+        // Preserve its identity even if it dies during an animation lock.
+        if (active && watchedTarget != 0 && S.Objects.SearchById(watchedTarget) is IBattleNpc watched &&
+            watched.GameObjectId == watchedTarget && (watched.IsDead || (watched.MaxHp > 0 && watched.CurrentHp == 0)))
+            w.DefeatedTarget = watchedTarget;
         ReadBook(w);
         if (now >= bagCheck)
         {

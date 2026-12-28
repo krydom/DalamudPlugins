@@ -35,6 +35,8 @@ internal sealed partial class Runner
         get;
     }
     public int Focus => goal?.Id ?? prey?.Id ?? 0;
+    public ulong CaptureOnly { get; private set; }
+    public ulong WatchedTarget => comboBeforeLowMark ? target : 0;
     public string Purpose => Mode switch { Mode.Together => "练级 + 图鉴", Mode.Level => "练级", Mode.Collect => "补图鉴", Mode.Duty => "副本辅助", Mode.Exchange => "兑换并用壶", _ => "使用科纳格壶" };
     private int limit => Mode == Mode.Together ? 50 : o.TargetLevel;
     private bool Capturing => Mode != Mode.Level;
@@ -58,13 +60,15 @@ internal sealed partial class Runner
     private int mountFailures;
     private long mountAt, hornAt;
     private int gearLevel;
-    public Runner(Mode mode, Options settings, World w, ulong mask, Action<string> output, ulong exchangeMask = 0)
+    public Runner(Mode mode, Options settings, World w, ulong mask, Action<string> output, ulong exchangeMask = 0,
+        ulong captureOnly = 0)
     {
         Mode = mode;
         o = settings;
         o.Normalize();
         owner = w.Owner;
         wanted = mask & Catalog.All;
+        CaptureOnly = captureOnly & Catalog.All;
         log = output;
         budget = Exchange.Eligible(w, exchangeMask & wanted, true);
         Started = lastProgress = arrivedAt = w.Now;
@@ -118,6 +122,8 @@ internal sealed partial class Runner
             fightEvent = 0;
             log($"抵达 {Catalog.Place(zone)}");
         }
+        // Save short-lived evidence before busy/action cooldowns skip this tick.
+        ObserveDefeat(w);
         if (w.Combat || w.Mounted)
             returnSince = 0;
         if (w.Busy || w.Casting)
@@ -169,6 +175,7 @@ internal sealed partial class Runner
                     deferred.Remove(b.Id);
                     log($"图鉴确认  {b.Title}  ·  {w.Count}/50");
                 }
+            CaptureOnly &= ~w.Known;
             observed = w.Known;
             initialized = true;
         }

@@ -7,7 +7,9 @@ internal sealed partial class Runner
     private Beast? prey;
     private long lastHit, missingSince, unknownCombat;
     private int pendingMarks;
-    private long markSentAt;
+    private long lastAttackAt;
+    private bool comboBeforeLowMark, defeatedEarly, markedAtOne;
+    private int strikeLevel, strikeExp;
     private readonly HashSet<int> earlyMark = [];
     private double lastMarkHp;
     private bool attacked;
@@ -43,12 +45,24 @@ internal sealed partial class Runner
         target = 0;
         prey = null;
         pendingMarks = 0;
-        markSentAt = 0;
+        lastAttackAt = 0;
+        comboBeforeLowMark = defeatedEarly = markedAtOne = false;
         attacked = false;
         lastMarkHp = 101;
         lastHp = 0;
         missingSince = lastHit = lostRangeAt = nextStepAt = lostEnemyAt = 0;
         closing = false;
+    }
+
+    private void ObserveDefeat(World w)
+    {
+        if (!comboBeforeLowMark || defeatedEarly || w.Now - lastAttackAt > 4000)
+            return;
+        // When a corpse despawns between frames, accept an experience gain
+        // only after the target is gone and the fight has ended.
+        defeatedEarly = w.DefeatedTarget == target ||
+            (!w.Busy && !w.Casting && !w.Combat && (w.Level > strikeLevel || w.Exp > strikeExp) &&
+             !w.Enemies.Any(m => m.Id == target && m.Hp > 0));
     }
 
     private Order? ContinueFight(World w)
@@ -58,7 +72,7 @@ internal sealed partial class Runner
         {
             if (lostEnemyAt == 0)
                 lostEnemyAt = w.Now;
-            if (w.Now - lostEnemyAt < 600)
+            if (w.Now - lostEnemyAt < (comboBeforeLowMark && !defeatedEarly ? 2200 : 600))
                 return Order.Wait("等待当前目标状态刷新");
         }
         else
@@ -72,6 +86,18 @@ internal sealed partial class Runner
         if (current != null)
         {
             missingSince = 0;
+            if (comboBeforeLowMark)
+            {
+                // A living target rules out rewards from other kills.
+                defeatedEarly = false;
+                strikeLevel = w.Level;
+                strikeExp = w.Exp;
+            }
+            // On the first hit, Free can clear before the hate list or the
+            // player's combat flag arrives. Keep the pet recalled in that gap.
+            if (prey != null && attacked && current.Fate == 0 && !current.Aggro && !current.Free &&
+                w.Now - lastAttackAt < 2200 && !w.Enemies.Any(m => m.Aggro && Available(w, m)))
+                return Order.Wait($"等待接战确认 · {current.Name}");
             // Do not chase someone else's tag, an expired FATE or a mob which was
             // replaced mid-path. Retaliation only targets actual threats.
             if (current.Aggro || (current.Fate == 0 ? current.Free || (attacked && w.Combat && !current.Fighting) :
@@ -93,9 +119,12 @@ internal sealed partial class Runner
                     missingSince = w.Now;
                 if (w.Now - missingSince < 2600 && !w.Combat)
                     return Order.Wait($"等待图鉴确认 · {prey.Name}");
-                // If a target disappeared before we could mark it, protect the next
-                // specimen of this species for the rest of the run.
-                if (lastMarkHp > 100 && earlyMark.Add(prey.Id))
+                if (defeatedEarly && (CaptureOnly & prey.Bit) == 0)
+                {
+                    CaptureOnly |= prey.Bit;
+                    log($"{prey.Title} 基础连击后提前倒下，后续同种只用捕获压至 1 点生命");
+                }
+                else if (!defeatedEarly && lastMarkHp > 100 && earlyMark.Add(prey.Id))
                     log($"{prey.Title} 未及标记就消失，本轮后续目标将提前标记");
                 var n = tries[prey.Id] = tries.GetValueOrDefault(prey.Id) + 1;
                 if (n >= o.CaptureAttempts)
@@ -145,9 +174,13 @@ internal sealed partial class Runner
         return true;
     }
 
-    private enum Stage { Fight, Damage, Basic, PreMark, Mark, Finish }
+    private enum Stage { Fight, Damage, Basic, PreMark, Mark, CaptureOnly, Finish }
     private Stage CaptureStage(World w, Mob m, Beast b)
     {
+        // A previous combo skipped the low-HP window. Even if our mark
+        // is already visible, no lethal action until we reapply it at 1 HP.
+        if ((CaptureOnly & b.Bit) != 0)
+            return m.Hp == 1 && markedAtOne && m.Marked ? Stage.Finish : Stage.CaptureOnly;
         if (m.Percent <= o.CaptureHp)
             return m.Marked && lastMarkHp <= o.CaptureHp ? Stage.Finish : Stage.Mark;
 
@@ -192,14 +225,14 @@ internal sealed partial class Runner
             return Order.Wait("等待图鉴恢复后继续捕获");
         var stage = b != null && Need(w, b) && m.Level <= w.Effective ? CaptureStage(w, m, b) : Stage.Fight;
         bool capture = stage != Stage.Fight;
-        bool mark = stage is Stage.Mark or Stage.PreMark;
+        bool mark = stage is Stage.Mark or Stage.PreMark or Stage.CaptureOnly;
         if (m.Marked)
             pendingMarks = 0;
         else if (mark && pendingMarks > 0)
         {
             // Only a status from this character confirms a mark. Rejected or
             // delayed requests must never turn into a lethal combo.
-            if (w.Now - markSentAt < 2200)
+            if (w.Now - lastAttackAt < 2200)
                 return Order.Wait($"等待本人捕获标记 · {m.Name}");
             if (pendingMarks >= 3)
                 return Order.End($"连续 3 次未确认本人捕获标记 · {m.Name}，已停止攻击");
@@ -210,6 +243,7 @@ internal sealed partial class Runner
             Stage.Basic => "基础连击压血",
             Stage.PreMark => "提前标记",
             Stage.Mark => "低血量捕获",
+            Stage.CaptureOnly => m.Hp == 1 ? "1 点生命补标" : "连续捕获压血",
             Stage.Finish => "标记已确认 · 收尾",
             _ => "战斗"
         };
@@ -252,15 +286,26 @@ internal sealed partial class Runner
         if (!Skill.OnSelf(a.Id))
         {
             attacked = true;
+            lastAttackAt = w.Now;
+            comboBeforeLowMark = prey != null && !w.Duty && lastMarkHp > o.CaptureHp &&
+                a.Id is (Skill.Smash or Skill.Bite or Skill.Split) &&
+                w.Enemies.Any(m => m.Id == target && m.Fate == 0 && m.Percent > o.CaptureHp);
+            if (comboBeforeLowMark)
+            {
+                strikeLevel = w.Level;
+                strikeExp = w.Exp;
+            }
             lostRangeAt = 0;
             closing = false;
         }
         if (a.Id == Skill.Capture)
         {
             pendingMarks++;
-            markSentAt = w.Now;
-            lastMarkHp = w.Enemies.Find(m => m.Id == target)?.Percent ?? 101;
-            log($"已请求捕获 · {prey?.Name} · 剩余 {lastMarkHp:F0}%");
+            var enemy = w.Enemies.Find(m => m.Id == target);
+            markedAtOne = enemy?.Hp == 1;
+            lastMarkHp = enemy?.Percent ?? 101;
+            string hp = markedAtOne ? "1 点生命" : $"{lastMarkHp:F0}%";
+            log($"已请求捕获 · {prey?.Name} · 剩余 {hp}");
         }
     }
 

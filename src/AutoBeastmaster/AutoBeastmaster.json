@@ -2,7 +2,7 @@
   "Author": "krydom",
   "Name": "AutoBeastmaster · 驯兽师",
   "InternalName": "AutoBeastmaster",
-  "AssemblyVersion": "1.0.5.0",
+  "AssemblyVersion": "1.0.6.0",
   "DalamudApiLevel": 15,
   "ApplicableVersion": "any",
   "Punchline": "国服驯兽师 1–50 级练级、野外捕获、图鉴查缺与副本捕获辅助。",
@@ -18,7 +18,7 @@
   ],
   "LoadRequiredState": 0,
   "CanUnloadAsync": false,
-  "Changelog": "野外捕获默认先正常输出，40% 停爆发，20% 使用捕获，确认本人标记后收尾。易被秒杀的目标提前保护。运行记录新增临危受命筛选原因，区分野外练级、还击和捕获。",
+  "Changelog": "基础连击提前击杀且图鉴未解锁时，后续同种野怪只用捕获压到 1 点生命，补标后再收尾。按角色记忆，图鉴页可手动切换。修复接战状态延迟时过早召回魔兽。",
   "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoBeastmaster",
   "AcceptsFeedback": false
 }

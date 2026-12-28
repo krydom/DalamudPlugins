@@ -109,7 +109,7 @@ internal sealed record World
     public byte HornPet(int slot) => slot is >= 1 and <= 3 && slot <= HornPets.Length &&
         HornPets[slot - 1] is >= 1 and <= 50 ? HornPets[slot - 1] : (byte)0;
     public float GcdRemaining;
-    public ulong Known, OwnedJars, Selected, CanTrade;
+    public ulong Known, OwnedJars, Selected, CanTrade, DefeatedTarget;
     public int Low, High;
     public ushort Inside, Synced;
     public uint Combo;

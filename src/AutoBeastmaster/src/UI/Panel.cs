@@ -186,7 +186,7 @@ internal sealed class Panel(Plugin plugin)
         changed |= ImGui.Checkbox("搜索奇美拉、贝希摩斯临危受命", ref O.SpecialFates);
         changed |= ImGui.Checkbox("自动使用已持有的所选科纳格壶（会消耗道具）", ref O.UseJars);
         changed |= Slider("开始捕获的血量百分比", ref O.CaptureHp, 5, 80);
-        Hint("野外默认在 40% 时停爆发，20% 时使用捕获，确认自己的标记后单体收尾。易被秒杀的目标会提前标记，低血量时再补标。");
+        Hint("野外默认在 40% 时停爆发，20% 时使用捕获，确认自己的标记后单体收尾。基础连击提前击杀后，同种目标改用捕获压至 1 点生命。可在魔兽图鉴中单独调整。");
         changed |= Slider("每种最多尝试次数", ref O.CaptureAttempts, 1, 20);
         changed |= Slider("每种最多巡回轮数", ref O.Patrols, 1, 4);
         Gap();
@@ -245,7 +245,7 @@ internal sealed class Panel(Plugin plugin)
         try
         {
             ImGui.TableSetupScrollFreeze(0, 1);
-            foreach (var (title, width) in new[] { ("选", 34), ("编号 · 魔兽", 154), ("等级", 46), ("状态", 82), ("来源", 0), ("操作", 62) })
+            foreach (var (title, width) in new[] { ("选", 34), ("编号 · 魔兽", 154), ("等级", 46), ("状态", 72), ("来源", 0), ("操作", 156) })
                 ImGui.TableSetupColumn(title, width > 0 ? ImGuiTableColumnFlags.WidthFixed : ImGuiTableColumnFlags.WidthStretch, width);
             ImGui.TableHeadersRow();
             foreach (var b in rows)
@@ -272,6 +272,15 @@ internal sealed class Panel(Plugin plugin)
                 ImGui.BeginDisabled(Running || Frame.Has(b));
                 if (ImGui.SmallButton("单抓"))
                     plugin.Start(Frame.Duty ? Mode.Duty : Mode.Collect, b.Id);
+                if (!Frame.Duty && Frame.BookReady && !Frame.Has(b) && b.Sites.Length != 0)
+                {
+                    Line();
+                    ulong mask = plugin.Config.CaptureOnlyByCharacter.GetValueOrDefault(Frame.Owner);
+                    bool only = (mask & b.Bit) != 0;
+                    if (ImGui.Checkbox("只用捕获", ref only))
+                        plugin.SaveCaptureOnly(Frame.Owner, only ? mask | b.Bit : mask & ~b.Bit);
+                    Hint("只用捕获压至 1 点生命，补标后单体击杀。基础连击提前击杀时自动勾选，解锁后清除。");
+                }
                 ImGui.EndDisabled();
                 ImGui.PopID();
             }
