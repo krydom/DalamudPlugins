@@ -61,7 +61,7 @@ public sealed class Plugin : IDalamudPlugin
         Config.Options.Normalize();
         Config.Skip ??= [];
         path = new(pi);
-        nav = new(path, Actions.TryJump, Log);
+        nav = new(path, Actions.TryJump, Log, Actions.TryMount);
         panel = new(this);
         foreach (var cmd in new[] { "/autobeastmaster", "/abm" })
             if (S.Commands.AddHandler(cmd, new CommandInfo(Command)
@@ -338,6 +338,11 @@ public sealed class Plugin : IDalamudPlugin
                     landing = null;
                     run.Failed(Frame, a with { Verb = Verb.Move }, Detail);
                 }
+                return;
+            }
+            if (a.Verb == Verb.Wait && nav.WaitingForMount(Frame))
+            {
+                Detail = nav.Detail;
                 return;
             }
             nav.Stop();

@@ -679,7 +679,17 @@ Ok(Skill.Combo(1, Skill.Smash) == Skill.Smash && Skill.Combo(2, Skill.Smash) == 
     var moving = api.Token;
     var update = a with { Point = new(0, 0, 44) };
     nav.Move(w with { Now = w.Now + 33200 }, update);
-    Ok(moving.IsCancellationRequested && api.Goal == update.Point, "moving target cancels stale job");
+    Ok(!moving.IsCancellationRequested && api.Goal == a.Point, "moving target leaves pending approach intact");
+    api.PendingPath.SetResult([a.Point]);
+    nav.Move(w with { Now = w.Now + 33400 }, update);
+    int queries = api.Queries;
+    for (int n = 1; n <= 12; ++n)
+        nav.Move(w with { Now = w.Now + 33400 + n * 1000, Position = new(0, 0, 1.8f * n) },
+            update with { Point = new(n % 2 == 0 ? 10 : -10, 0, 44) });
+    Ok(api.Queries == queries && api.Running && jumps == 1, "keep healthy path despite large target oscillation");
+    api.Running = false;
+    nav.Move(w with { Now = w.Now + 46200, Position = a.Point }, update);
+    Ok(api.Queries == queries + 1 && api.Goal == update.Point && jumps == 1, "follow latest target only at previous endpoint");
     nav.Stop();
     var max = Base(50);
     var merchant = New(max, Mode.Exchange);
@@ -689,6 +699,167 @@ Ok(Skill.Combo(1, Skill.Smash) == Skill.Smash && Skill.Combo(2, Skill.Smash) == 
     for (int n = 0; n < 3; ++n)
         r.Failed(w, a, "blocked");
     Ok(r.Decide(w).Verb == Verb.Stop, "repeated failures at same obstacle stop");
+}
+// Short pursuit from the foot of a bridge. The mob wanders between 30 and 45
+// units away. The pathfinder also retries every half-second once wedged.
+{
+    var e = new Event(123, "Bridge", 8, 12, 210, 10, new(33, 15, 0), 48, false, true);
+    var w = Base(8, 134) with { Inside = e.Id, Events = [e], Pet = true };
+    var enemy = MobAt(1010, 8, fate: e.Id) with { Melee = false, Reach = false, Position = e.Position };
+    var r = New(w, Mode.Level, options: new() { Ride = true, Fly = true, Horn = false });
+    var api = new PathStub();
+    int foot = 0, rides = 0, air = 0;
+    var nav = new Navigator(api, frame => { if (frame.Mounted) ++air; else ++foot; return true; },
+        mount: _ => { ++rides; return true; });
+    Order Step(int ms, float x)
+    {
+        var frame = w with { Now = 100000 + ms, Enemies = [enemy with { Position = new(x, 15, 0) }] };
+        var order = r.Decide(frame);
+        if (order.Verb == Verb.Wait)
+            Ok(nav.WaitingForMount(frame), "cast does not reset escape");
+        else
+            Ok(order.Verb == Verb.Move && nav.Move(frame, order) == NavState.Moving, "stable pursuit " + ms);
+        return order;
+    }
+    Step(0, 33);
+    api.PendingPath.SetResult([api.Goal]);
+    Step(160, 33);
+    for (int n = 1; n <= 6; ++n)
+    {
+        api.Running = false;
+        api.Pending = true;
+        Step(n * 500, 44);
+        api.Running = true;
+        api.Pending = false;
+        Step(n * 500 + 160, n % 2 == 0 ? 44 : 31);
+    }
+    Ok(api.Queries == 1 && foot == 1 && air == 0 && rides == 0 && api.Running, "stale retries still allow foot jump");
+    Step(4800, 31);
+    Ok(!api.Running && rides == 0 && api.Stops == 1, "stop to mount only when jump failed");
+    Step(5150, 31);
+    Step(5700, 36);
+    Ok(rides == 1, "single mount request under 42 units");
+    w = w with { Casting = true };
+    Step(6300, 39);
+    w = w with { Casting = false, Busy = true };
+    Step(6690, 37);
+    w = w with { Busy = false, Mounted = true };
+    Step(6950, 34);
+    Step(7120, 34);
+    Step(7290, 33);
+    Ok(air == 2 && api.Queries == 1 && !api.Running, "press twice without submitting a premature flight route");
+    w = w with { Flying = true, Position = new(0, 4, 0) };
+    var goal = Step(7450, 32);
+    Ok(api.AirRoute && api.Queries == 2 && api.Goal.X == goal.Point.X && api.Goal.Y > 15,
+        "confirmed short-range takeoff replans once using latest position");
+    api.PendingPath.SetResult([api.Goal]);
+    Step(7620, 32);
+    w = w with { Position = new(8, 10, 0) };
+    Step(9460, 42);
+    Ok(api.Running && api.Queries == 2 && rides == 1 && air == 2, "no replan once airborne and moving");
+    nav.Stop();
+}
+// If the jump worked there must be no mount, sidestep or repath. Normal path
+// completion needs a grace interval, not an immediate detour.
+{
+    var w = Base();
+    var a = new Order(Verb.Move, "walk", Point: new(25, 0, 0), Key: "x", RescueMount: true, RescueFly: true);
+    var api = new PathStub();
+    int jumps = 0, mounts = 0;
+    var nav = new Navigator(api, _ => { ++jumps; return true; }, mount: _ => { ++mounts; return true; });
+    void Tick(int t, float x) => nav.Move(w with { Now = w.Now + t, Position = new(x, 0, 0) }, a);
+    Tick(0, 0);
+    api.PendingPath.SetResult([api.Goal]);
+    Tick(100, 0);
+    Tick(2700, .1f);
+    Ok(jumps == 0 && mounts == 0, "no premature jump on short stall");
+    Tick(3100, .1f);
+    Tick(3700, 2);
+    Tick(5000, 5);
+    Tick(7250, 18);
+    api.Running = false;
+    Tick(9010, 25);
+    Tick(9320, 25);
+    Ok(jumps == 1 && mounts == 0 && api.Queries == 1 && api.Stops == 0, "resume same route and allow normal arrival");
+    nav.Stop();
+}
+// Normal long journeys must keep the flight intent if the enemy walks inside
+// the old threshold during the mount cast. Even downhill, take off first.
+{
+    var b = Catalog.Book.First(b => b.Id == 2);
+    var mob = MobAt(b.NameIds.First(), b.Level) with { Position = new(50, -7, 0), Reach = false, Melee = false };
+    var w = Base(b.Level, b.Zone) with { Enemies = [mob] };
+    var r = New(w, Mode.Collect, b.Bit, new() { Ride = true, Fly = true });
+    var ride = r.Decide(w);
+    Ok(ride.Verb == Verb.Mount, "mount for ordinary long journey");
+    r.Accepted(w, ride);
+    w = w with { Mounted = true, Now = w.Now + 2700, Enemies = [mob with { Position = new(35, -7, 0) }] };
+    var a = r.Decide(w);
+    Ok(a.Verb == Verb.Move && a.Fly, "preserve flight after mounting");
+    int jumps = 0;
+    var api = new PathStub();
+    var nav = new Navigator(api, _ => { ++jumps; return true; });
+    nav.Move(w, a);
+    nav.Move(w with { Now = w.Now + 180 }, a);
+    Ok(jumps == 1 && api.Queries == 0, "takeoff before path, even downhill");
+    nav.Move(w with { Now = w.Now + 350, Flying = true }, a);
+    Ok(jumps == 1 && api.AirRoute && api.Queries == 1, "automatic takeoff needs no second jump");
+    nav.Stop();
+    var cliff = w with { Enemies = [mob with { Position = new(1, 14, 0) }] };
+    Ok(r.Decide(cliff).Verb == Verb.Move, "do not dismount far below enemy at same XZ");
+}
+foreach (bool canFly in new[] { false, true })
+{
+    var w = Base() with { Mounted = true, CanFly = canFly };
+    var a = new Order(Verb.Move, "short", Point: new(15, 0, 0), Key: "same", RescueFly: true);
+    int jumps = 0;
+    var api = new PathStub();
+    var nav = new Navigator(api, _ => { ++jumps; return true; });
+    void Tick(int ms) => nav.Move(w with { Now = w.Now + ms }, a);
+    Tick(0);
+    api.PendingPath.SetResult([api.Goal]);
+    Tick(100);
+    Tick(2100);
+    Ok(api.Running && jumps == 0, "no spontaneous short route launch " + canFly);
+    Tick(3000);
+    if (!canFly)
+        Ok(jumps == 1 && api.Running && api.Queries == 1, "ground mount jumps with forward movement");
+    for (int ms = 3200; ms <= 5650; ms += 200)
+        Tick(ms);
+    Ok(jumps == (canFly ? 3 : 1) && api.Queries == 2 && !api.AirRoute, "bounded jump and ground fallback " + canFly);
+    nav.Stop();
+    Tick(6000);
+    api.PendingPath.SetResult([api.Goal]);
+    Tick(6200);
+    Tick(9300);
+    nav.Stop();
+    Ok(!nav.WaitingForMount(w with { Busy = true, Now = w.Now + 9400 }) && !api.Running, "manual stop ends pending takeoff");
+}
+{
+    var w = Base() with { CanFly = false };
+    var a = new Order(Verb.Move, "ground", Point: new(20, 0, 0), Key: "ground", RescueFly: true, RescueMount: true);
+    int mounts = 0, jumps = 0;
+    var api = new PathStub();
+    var nav = new Navigator(api, frame =>
+    {
+        if (frame.Mounted) Ok(api.Running, "new ground mount moves while jumping");
+        ++jumps;
+        return true;
+    }, mount: _ => { ++mounts; return true; });
+    void Tick(int ms) => nav.Move(w with { Now = w.Now + ms }, a);
+    Tick(0);
+    api.PendingPath.SetResult([api.Goal]);
+    Tick(100);
+    Tick(3000);
+    Tick(4700);
+    Tick(5000);
+    w = w with { Mounted = true };
+    Tick(7000);
+    Tick(7800);
+    api.PendingPath.SetResult([api.Goal]);
+    Tick(8000);
+    Ok(jumps == 2 && mounts == 1 && api.Running && !api.AirRoute, "mounted fallback in no-fly area");
+    nav.Stop();
 }
 // Flying through the edge of a FATE over a ravine is not arrival.
 {
@@ -961,7 +1132,7 @@ sealed class PathStub : IPathApi
     public IReadOnlyList<Vector3> Waypoints => End is { } tip ? [tip] : [];
     public Vector3 Goal;
     public bool Fault;
-    public int Stops;
+    public int Stops, Queries;
     public Vector3? End
     {
         get; set;
@@ -974,6 +1145,7 @@ sealed class PathStub : IPathApi
     public Vector3? Near(Vector3 p, float r, float h) => Fault ? null : p;
     public Task<List<Vector3>> Find(Vector3 a, Vector3 b, bool fly, CancellationToken token)
     {
+        ++Queries;
         AirRoute = fly;
         Token = token;
         Goal = b;

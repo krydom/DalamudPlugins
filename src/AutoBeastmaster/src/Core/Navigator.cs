@@ -31,14 +31,15 @@ internal enum NavState
 {
     Moving, RetryOther, Halt
 }
-internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Action<string>? log = null)
+internal sealed partial class Navigator(IPathApi api, Func<World, bool>? jump = null, Action<string>? log = null,
+    Func<World, bool>? mount = null)
 {
     private CancellationTokenSource? cancel;
     private Task<List<Vector3>>? job;
     private string key = "";
     private uint zone;
     private bool owns, airborne, detour, jumped;
-    private Vector3 last, requested, destination, endpoint;
+    private Vector3 last, requested, destination, endpoint, progressAt, obstacle;
     private float bestRemaining;
     private long movedAt, advancedAt, began, waiting, retryAt, pendingAt, clock;
     private int retries, escapes;
@@ -115,7 +116,8 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
         zone = 0;
         waiting = retryAt = 0;
         retries = escapes = 0;
-        jumped = detour = false;
+        jumped = detour = triedRide = triedLaunch = jumpOnFollow = false;
+        transition = Transition.None;
         Detail = "";
     }
     private NavState Trouble(World w, string text)
@@ -160,7 +162,7 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
         if (order.Verb == Verb.Land)
             return GiveUp(reason); // The landing controller will pick a different surface.
         // Alternate offsets are snapped to the mesh and pathfound independently.
-        // Never move directly along a blind vector or jump while mounted.
+        // Never move directly along a blind vector.
         var dir = order.Point - w.Position;
         dir.Y = 0;
         dir = dir.LengthSquared() > .01f ? Vector3.Normalize(dir) : Vector3.UnitZ;
@@ -237,46 +239,60 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
             return Conflict("其他导航已接管路线，已让出控制");
         if (w.Now < retryAt)
             return NavState.Moving;
-        if (!detour && order.Target != 0 && (owns || job != null) &&
-            w.Now - began > 1500 && Vector3.DistanceSquared(requested, order.Point) > 36)
+        if (transition != Transition.None && AdvanceTransition(w, order) is { } transit)
+            return transit;
+        if (!landing && (owns || job != null) && airborne != w.Flying)
+        {
             Release();
+            detour = false;
+        }
         if (owns)
         {
-            if (detour && (Site.Distance(w.Position, endpoint) < 1.3f || points == null && Site.Distance(w.Position, endpoint) < 2))
+            float toEnd = airborne ? Vector3.Distance(w.Position, endpoint) : Site.Distance(w.Position, endpoint);
+            if (detour && (toEnd < 1.3f || points == null && toEnd < 2))
             {
                 Release();
                 detour = false;
                 Notify("已绕开障碍，恢复原路线");
             }
-            else if (points == null)
-                return Escape(w, order, "路径提前结束");
+            else if (!detour && order.Target != 0 && (points == null || points.Count <= 1) &&
+                Vector3.DistanceSquared(w.Position, endpoint) < 2.25f && Vector3.DistanceSquared(requested, order.Point) > 4)
+            {
+                // Finish the old approach first. A running enemy must not reset
+                // the stall clock every time it changes position.
+                Release();
+            }
+            else if (landing && points == null)
+                return GiveUp("未抵达预定落点");
             else
             {
-                if ((airborne ? Vector3.Distance(w.Position, last) : Site.Distance(w.Position, last)) > 1)
+                if ((airborne ? Vector3.Distance(w.Position, last) : Site.Distance(w.Position, last)) > .8f)
                 {
                     last = w.Position;
                     movedAt = w.Now;
                 }
-                float remaining = Remaining(w.Position, points, airborne);
-                if (remaining + 1 < bestRemaining)
+                if (!detour && jumped && Site.Distance(obstacle, w.Position) > 9)
                 {
-                    bestRemaining = remaining;
-                    advancedAt = w.Now;
+                    jumped = triedRide = triedLaunch = false;
+                    escapes = 0;
                 }
-                bool stuck = w.Now - movedAt >= 2800 || w.Now - advancedAt >= 8000;
-                if (stuck && !jumped && !detour && !w.Mounted && !w.Flying && !w.Combat)
+                if (points != null)
                 {
-                    jumped = true;
-                    if (jump?.Invoke(w) == true)
+                    float remaining = Remaining(w.Position, points, airborne);
+                    if (remaining + 1 < bestRemaining || Vector3.DistanceSquared(w.Position, progressAt) > 64)
                     {
-                        movedAt = advancedAt = w.Now - 1200;
-                        Notify("移动停滞 · 尝试跳跃越障");
-                        return NavState.Moving;
+                        bestRemaining = remaining;
+                        advancedAt = w.Now;
+                        progressAt = w.Position;
                     }
                 }
-                if (stuck || w.Now - began > (detour ? 6500 : 165000))
-                    return Escape(w, order, "路线无进展");
-                Detail = detour ? $"脱困绕行 {escapes}/2" : airborne ? "飞行" : "地面移动";
+                // A finished or momentarily missing path isn't evidence of a stall.
+                // Give the runner time to notice arrival, combat range or a new goal.
+                bool stuck = w.Now - movedAt >= 2800 ||
+                    (w.Now - advancedAt >= 8000 && Vector3.DistanceSquared(w.Position, progressAt) <= 64);
+                if (stuck)
+                    return Recover(w, order);
+                Detail = points == null ? "确认是否抵达" : detour ? $"脱困绕行 {escapes}/2" : airborne ? "飞行" : "地面移动";
                 return NavState.Moving;
             }
         }
@@ -304,11 +320,17 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
             if (Vector3.DistanceSquared(last, w.Position) > 225)
                 return Trouble(w, "寻路起点已改变");
             endpoint = path[^1];
-            last = w.Position;
+            progressAt = last = w.Position;
             began = advancedAt = movedAt = w.Now;
             bestRemaining = Remaining(last, path, airborne);
             owns = true;
             api.Follow(path, airborne);
+            if (jumpOnFollow)
+            {
+                jumpOnFollow = false;
+                if (w.Mounted && !w.Combat && !w.Flying && !w.CanFly && order.RescueFly && jump?.Invoke(w) == true)
+                    Notify("骑乘脱困 · 沿地面路线跳跃");
+            }
             Detail = detour ? $"脱困绕行 {escapes}/2" : airborne ? "飞行" : "地面移动";
             return NavState.Moving;
         }
@@ -316,6 +338,8 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
         // Never snap an already checked landing surface to a different floor.
         if (landing)
             return Start(w, requested, true, false);
+        if (order.Fly && w.Mounted && !w.Flying && !w.Combat && !triedLaunch && w.CanFly && jump != null)
+            return BeginLaunch(w, false);
         float r = 2.5f + retries * 2.4f;
         Vector3? dest = order.Project
             ? api.Floor(new(requested.X, 1024, requested.Z), r) ?? api.Near(requested, r, 1024)
@@ -323,9 +347,8 @@ internal sealed class Navigator(IPathApi api, Func<World, bool>? jump = null, Ac
         if (dest is not { } p || !float.IsFinite(p.LengthSquared()) ||
             Site.Distance(requested, p) > (order.Target == 0 ? 10 : 5))
             return Trouble(w, "未找到落脚点");
-        bool fly = w.Flying || (order.Fly && w.Mounted && retries < 2 && escapes == 0);
-        if (fly)
+        if (w.Flying)
             p.Y += 1.2f;
-        return Start(w, p, fly, false);
+        return Start(w, p, w.Flying, false);
     }
 }

@@ -2,7 +2,7 @@
   "Author": "krydom",
   "Name": "AutoBeastmaster · 驯兽师",
   "InternalName": "AutoBeastmaster",
-  "AssemblyVersion": "1.0.2.0",
+  "AssemblyVersion": "1.0.3.0",
   "DalamudApiLevel": 15,
   "ApplicableVersion": "any",
   "Punchline": "国服驯兽师 1–50 级练级、野外捕获、图鉴查缺与副本捕获辅助。",
@@ -18,7 +18,7 @@
   ],
   "LoadRequiredState": 0,
   "CanUnloadAsync": false,
-  "Changelog": "修复飞入临危受命边缘就原地降落导致超时的问题。降落前核对脚下地面与客户端判定，崖边、桥下或跳下未生效时自动换落点，连续失败后跳过当前野外目标。",
+  "Changelog": "追怪时保留正常前进的路线，修复重算打断脱困计时。卡住先跳跃，仍受阻再尝试骑乘起飞或地面绕行，确认离地后再规划飞行路线。",
   "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoBeastmaster",
   "AcceptsFeedback": false
 }

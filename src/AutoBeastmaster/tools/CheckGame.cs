@@ -40,9 +40,10 @@ Check(actions.GetRow(Skill.Bite).ActionCombo.RowId == Skill.Smash &&
     actions.GetRow(Skill.Split).ActionCombo.RowId == Skill.Bite, "combo prerequisites");
 Check(actions.GetRow(Skill.Horn).Name.ToString() == "一号兽笛", "horn");
 Check(Sheet<GeneralAction>().GetRow(2).Name.ToString() == "跳跃", "jump");
+Check(Sheet<GeneralAction>().GetRow(9).Name.ToString() == "随机坐骑", "mount");
 Check(Sheet<GeneralAction>().GetRow(23).Name.ToString() == "跳下", "dismount");
 Check(Sheet<Status>().GetRow(4601).Name.ToString() == "人兽同调", "kinship");
-Console.WriteLine($"CN actions · {Skill.Book.Count} combat actions / horn / jump / dismount / kinship");
+Console.WriteLine($"CN actions · {Skill.Book.Count} combat actions / horn / jump / mount / dismount / kinship");
 Check(Sheet<PetAction>().GetRow(1).Name.ToString() == "回收", "回收");
 Check(Sheet<Status>().GetRow(4626).Name.ToString() == "待捕获", "捕获标记");
 var vendor = Sheet<ENpcBase>().GetRow(1059408);

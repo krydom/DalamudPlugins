@@ -134,7 +134,8 @@ internal sealed partial class Runner
         string status = $"{(mark ? "捕获" : capture ? "收尾" : "战斗")} · {m.Name} Lv.{m.Level} · {m.Percent:F0}%";
         if (w.Mounted)
         {
-            if (w.Distance(m) <= m.Radius + 9 || Site.Distance(w.Position, m.Position) < 3)
+            if ((w.Distance(m) <= m.Radius + 9 && (w.Flying || Math.Abs(m.Position.Y - w.Position.Y) <= 5)) ||
+                (w.Flying && Site.Distance(w.Position, m.Position) < 3))
             {
                 lastHit = w.Now;
                 return Land(m.Position, $"m{m.Id}", targetId: m.Id);

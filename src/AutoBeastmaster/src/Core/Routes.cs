@@ -6,6 +6,7 @@ internal sealed partial class Runner
 {
     private Beast? goal;
     private int siteIndex, campIndex, emptyCamps;
+    private string movingTo = "", mountedFor = "";
     private long atSite, atCamp, inEventSince, noTargetSince;
     private Camp? camp;
     private uint lastEmptyZone;
@@ -36,9 +37,16 @@ internal sealed partial class Runner
         var far = Site.Distance(w.Position, p) > 42;
         if (w.Mounted)
             mountFailures = 0;
-        if (o.Ride && far && !w.Combat && !w.Mounted && mountFailures < 2 && w.Now - mountAt > 2400)
-            return new(Verb.Mount, "骑乘随机坐骑");
-        return new(Verb.Move, text, targetId, Point: p, Project: map, Fly: w.Flying || (w.Mounted && w.CanFly && o.Fly && far), Key: key);
+        // A roaming target crossing the travel threshold must neither interrupt a
+        // healthy walk nor cancel the flight we already mounted for.
+        bool ride = o.Ride && !w.Combat && mountFailures < 2;
+        if (ride && far && movingTo != key && !w.Mounted && w.Now - mountAt > 2400)
+            return new(Verb.Mount, "骑乘随机坐骑", Key: key);
+        movingTo = key;
+        bool fly = w.Flying || (w.Mounted && !w.Combat && o.Fly && w.CanFly &&
+            (far || (mountedFor == key && w.Now - mountAt < 10000)));
+        return new(Verb.Move, text, targetId, Point: p, Project: map, Fly: fly, Key: key,
+            RescueMount: ride, RescueFly: o.Fly);
     }
     private Beast? SelectGoal(World w, bool early)
     {
@@ -231,7 +239,8 @@ internal sealed partial class Runner
         string text = $"临危受命 · {e.Name} {e.Progress}%";
         bool special = Catalog.Special.TryGetValue(e.Id, out var b);
         // The edge of a FATE can be above a gorge, well before the route's end.
-        if (w.Mounted && w.Flying && Site.Distance(w.Position, e.Position) > 6)
+        if (w.Mounted && (Site.Distance(w.Position, e.Position) > 6 ||
+            (!w.Flying && Math.Abs(w.Position.Y - e.Position.Y) > 5)))
             return Go(w, e.Position, $"e{e.Id}", text);
         if (w.Inside != e.Id)
         {

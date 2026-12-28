@@ -13,6 +13,7 @@ using FateState = Dalamud.Game.ClientState.Fates.FateState;
 using Native = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using JobAction = Lumina.Excel.Sheets.Action;
 using Event = AutoBeastmaster.Core.Event;
+using Control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control;
 
 namespace AutoBeastmaster.Game;
 
@@ -152,7 +153,9 @@ internal sealed unsafe class Client
         }
         w.Crystals = destinations;
         var ps = PlayerState.Instance();
-        if (!w.Duty && ps != null && S.Data.GetExcelSheet<TerritoryType>().TryGetRow(zone, out var territory))
+        if (w.Mounted && !w.Duty && Control.MemberFunctionPointers.GetFlightAllowedStatus != null)
+            w.CanFly = w.Flying || Control.GetFlightAllowedStatus() == Control.FlightAllowedStatus.CanFly;
+        else if (!w.Duty && ps != null && S.Data.GetExcelSheet<TerritoryType>().TryGetRow(zone, out var territory))
         {
             var currents = territory.AetherCurrentCompFlgSet.RowId;
             w.CanFly = ps->CanFly || (currents > 0 && ps->IsAetherCurrentZoneComplete(currents));

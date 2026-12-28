@@ -115,7 +115,8 @@ internal sealed record World
     public float Distance(Mob m) => Vector3.Distance(Position, m.Position);
 }
 internal readonly record struct Order(Verb Verb, string Status, ulong Target = 0, uint Id = 0, Vector3 Point = default,
-    bool Project = false, bool Fly = false, string Key = "", uint[]? Extras = null)
+    bool Project = false, bool Fly = false, string Key = "", uint[]? Extras = null,
+    bool RescueMount = false, bool RescueFly = false)
 {
     public static Order Wait(string s) => new(Verb.Wait, s);
     public static Order End(string s) => new(Verb.Stop, s);

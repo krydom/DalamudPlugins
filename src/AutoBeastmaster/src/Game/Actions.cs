@@ -23,14 +23,21 @@ internal sealed unsafe class Actions
         LastReason = "";
     }
 
-    public static bool TryJump(World w)
+    public static bool TryJump(World w) => MovementAction(w, 2);
+    public static bool TryMount(World w) => !w.Mounted && MovementAction(w, 9);
+
+    private static bool MovementAction(World w, uint id)
     {
         var am = ActionManager.Instance();
-        if (am == null || w.Combat || w.Mounted || w.Flying || w.Busy || w.Casting || w.Blocked || w.Loading ||
+        if (am == null || w.Combat || w.Flying || w.Busy || w.Casting || w.Blocked || w.Loading || Client.Loading ||
             w.Duty || w.Dead || S.Player.ContentId != w.Owner || S.Client.TerritoryType != w.Zone ||
-            S.Player.ClassJob.RowId != 43 || am->ActionQueued || am->AnimationLock > 0)
+            S.Player.ClassJob.RowId != 43 || am->ActionQueued)
             return false;
-        return am->GetActionStatus(ActionType.GeneralAction, 2) == 0 && am->UseAction(ActionType.GeneralAction, 2);
+        // The second jump for manual takeoff has to be sent during the first jump.
+        if (id == 2 && w.Mounted)
+            return am->UseAction(ActionType.GeneralAction, id);
+        return am->AnimationLock <= 0 && am->GetActionStatus(ActionType.GeneralAction, id) == 0 &&
+            am->UseAction(ActionType.GeneralAction, id);
     }
 
     // Landing owns retries. A successful UseAction only acknowledges the request.
@@ -121,8 +128,7 @@ internal sealed unsafe class Actions
                 return tp->Teleport(a.Id, 0);
             case Verb.Mount:
                 reason = "不能骑乘，改用步行";
-                return !w.Mounted && am->GetActionStatus(ActionType.GeneralAction, 9) == 0 &&
-                    am->UseAction(ActionType.GeneralAction, 9);
+                return TryMount(w);
             case Verb.Sync:
                 var fm = FateManager.Instance();
                 if (fm == null || fm->CurrentFate == null || fm->CurrentFate->FateId != a.Id || fm->SyncedFateId == a.Id ||

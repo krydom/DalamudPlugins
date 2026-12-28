@@ -82,6 +82,7 @@ internal sealed partial class Runner
         busySince = bookWait = recoverySince = loadAt = 0;
         ResetTarget();
         ResetPatrol();
+        movingTo = mountedFor = "";
         mountFailures = localFailures = 0;
     }
     public Order Decide(World w)
@@ -110,6 +111,7 @@ internal sealed partial class Runner
             arrivedAt = now;
             transferTo = 0;
             mountFailures = 0;
+            movingTo = mountedFor = "";
             badPaths = localFailures = 0;
             ResetTarget();
             ResetPatrol();
@@ -272,6 +274,7 @@ internal sealed partial class Runner
     private string lastRequest = "";
     public void Accepted(World w, Order a)
     {
+        movingTo = mountedFor = "";
         lastRequest = a.Status;
         nextAction = w.Now + (a.Verb switch
         {
@@ -318,6 +321,7 @@ internal sealed partial class Runner
                 nextAction = w.Now + 1700;
                 break;
             case Verb.Mount:
+                mountedFor = a.Key;
                 mountAt = w.Now;
                 ++mountFailures;
                 break;
@@ -350,6 +354,7 @@ internal sealed partial class Runner
                 mountFailures = 2;
                 break;
             case Verb.Move:
+                movingTo = mountedFor = "";
                 if (localFailures == 0 || Site.Distance(failurePosition, w.Position) > 12)
                 {
                     localFailures = 0;
