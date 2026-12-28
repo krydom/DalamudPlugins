@@ -19,6 +19,9 @@ World Base(int level = 1, uint zone = 148) => new()
     EmptySlots = 20,
     Loading = false,
     Pet = false,
+    ActiveHorn = 1,
+    HornPets = [1, 0, 0],
+    GcdRemaining = 0,
     Flying = false,
     CanFly = true,
     Casting = false,
@@ -584,6 +587,149 @@ Ok(Skill.Combo(1, Skill.Smash) == Skill.Smash && Skill.Combo(2, Skill.Smash) == 
     catchRun.Accepted(weak, refresh);
     var finish = catchRun.Decide(weak with { Now = weak.Now + 3000 });
     Ok(finish.Id == Skill.Bite && finish.Extras == null, "single-target finisher even if pet TP full");
+}
+// Small range/LoS fluctuations must not turn each GCD into several new paths.
+{
+    var enemy = MobAt(501, 9, free: false) with { Position = new(3.1f, 0, 0) };
+    var w = Base(9) with { Combat = true, Enemies = [enemy] };
+    var run = New(w, Mode.Level);
+    var first = run.Decide(w);
+    run.Accepted(w, first);
+    World At(int ms, bool hit, float gcd = 0) => w with
+    {
+        Now = w.Now + ms, Combo = Skill.Smash, GcdRemaining = gcd,
+        Enemies = [enemy with { Melee = hit }]
+    };
+    for (int i = 500; i <= 2000; i += 250)
+    {
+        var held = run.Decide(At(i, false, (2500 - i) / 1000f));
+        Ok(held.Verb == Verb.Skill && held.Id == Skill.Bite && held.Target == enemy.Id, "keep combo during cooldown " + i);
+    }
+    Ok(run.Decide(At(2330, true)).Id == Skill.Bite, "strike as range returns");
+    Ok(run.Decide(At(2450, false)).Verb == Verb.Skill && run.Decide(At(2710, true)).Id == Skill.Bite,
+        "brief range miss does not interrupt");
+    run.Decide(At(3000, false));
+    Ok(run.Decide(At(3940, false)).Verb == Verb.Move, "persistent blocked view permits approach");
+    Ok(run.Decide(At(4100, true)).Verb == Verb.Skill, "resume right away on contact");
+    run.Decide(At(4300, false));
+    Ok(run.Decide(At(5600, false)).Verb == Verb.Skill, "no second short query within cooldown");
+    Ok(run.Decide(At(6500, false)).Verb == Verb.Move, "persistent miss retried after cooldown");
+    run.Decide(At(6650, true));
+    Ok(run.Decide(At(6800, false) with { Enemies = [enemy with { Melee = false, Position = new(14, 0, 0) }] }).Verb == Verb.Move,
+        "real separation overrides close-range grace");
+    Ok(run.Decide(At(7000, false) with { Enemies = [] }).Verb == Verb.Wait &&
+        run.Decide(At(7300, true)).Id == Skill.Bite, "one missing snapshot retains combat target");
+}
+// A capture has its own reach, and a rejected mark must never enable a lethal fallback.
+{
+    var w = Base(10) with { Enemies = [MobAt(37)] };
+    var run = New(w, Mode.Collect, 4);
+    run.Accepted(w, run.Decide(w));
+    var marked = MobAt(37, free: false) with { Marked = true, Hp = 55, Position = new(9, 0, 0), Melee = false };
+    w = w with { Now = w.Now + 1300, Combat = true, Enemies = [marked with { Reach = false }] };
+    var hold = run.Decide(w);
+    Ok(hold.Verb == Verb.Skill && hold.Id == Skill.Capture && hold.Extras == null &&
+        Skill.Select(hold, false, 0, id => id != Skill.Capture) == 0, "capture grace cannot spend a burst");
+    w = w with { Now = w.Now + 1400, Enemies = [marked with { Hp = 9 }] };
+    var refresh = run.Decide(w);
+    Ok(refresh.Id == Skill.Capture, "low HP refresh");
+    run.Accepted(w, refresh);
+    Ok(run.Decide(w with { Now = w.Now + 500 }).Verb == Verb.Move, "approach distant marked enemy for finish");
+}
+// A successful automatic recall must be paired with the original species even
+// on the last kill, while collecting only, or after a battlehorn slot edit.
+foreach (byte slot in new byte[] { 1, 2, 3 })
+{
+    var w = Base(25) with { Pet = true, ActiveHorn = slot, HornPets = [1, 3, 4], Enemies = [MobAt(37)] };
+    byte pet = w.HornPet(slot);
+    var r = New(w, Mode.Collect, 4);
+    var recall = r.Decide(w);
+    Ok(recall.Verb == Verb.Recall && recall.Id == Skill.HornAction(slot), "remember active horn " + slot);
+    r.Accepted(w, recall);
+    w = w with { Now = w.Now + 1200, Pet = false, ActiveHorn = 0 };
+    var mark = r.Decide(w);
+    Ok(mark.Id == Skill.Capture, "no early summon during capture");
+    r.Accepted(w, mark);
+    var remaining = w with { Combat = true, Now = w.Now + 3000, Known = 6, Enemies = [MobAt(84, free: false)] };
+    Ok(r.Decide(remaining).Id == Skill.Smash, "extra aggro before horn");
+    var end = remaining with { Now = remaining.Now + 2400, Combat = false, Enemies = [] };
+    var summon = r.Decide(end);
+    Ok(summon.Verb == Verb.Summon && summon.Id == recall.Id && summon.Target == pet, "return before stop " + slot);
+    r.Failed(end, summon, "cooldown");
+    Ok(r.Decide(end with { Now = end.Now + 200 }).Verb == Verb.Wait, "no horn spam");
+    var after = end with { Now = end.Now + 1000, HornPets = [4, 1, 3] };
+    int newSlot = slot % 3 + 1;
+    var moved = r.Decide(after);
+    Ok(moved.Verb == Verb.Summon && moved.Id == Skill.HornAction(newSlot) && moved.Target == pet, "follow reassigned beast");
+    r.Accepted(after, moved);
+    Ok(r.Decide(after with { Now = after.Now + 1800, ActiveHorn = (byte)newSlot, Pet = true }).Verb == Verb.Stop,
+        "confirmed pet and final entry finish the run");
+}
+{
+    var w = Base(8) with { Pet = true, Enemies = [MobAt(37)] };
+    var r = New(w, Mode.Collect, 4);
+    r.Accepted(w, r.Decide(w));
+    var bare = w with { Now = w.Now + 1500, Pet = false, ActiveHorn = 0 };
+    r.Accepted(bare, r.Decide(bare));
+    var after = bare with { Now = bare.Now + 2500, Enemies = [] };
+    Ok(r.Decide(after).Verb == Verb.Wait, "respect delayed book update");
+    after = after with { Now = after.Now + 3000, Enemies = [MobAt(37, id: 28)] };
+    var horn = r.Decide(after);
+    Ok(horn.Verb == Verb.Summon && horn.Id == Skill.Horn, "restore even on failed catch before next hunt");
+    r.Accepted(after, horn);
+    var restored = after with { Now = after.Now + 2000, Pet = true, ActiveHorn = 1 };
+    Ok(r.Decide(restored).Verb == Verb.Wait, "avoid immediate same-tick recall after summon");
+    Ok(r.Decide(restored with { Now = restored.Now + 1400 }).Verb == Verb.Recall, "next capture keeps protection");
+    var rejected = New(w, Mode.Collect, 4);
+    rejected.Failed(w, rejected.Decide(w), "unavailable");
+    var finished = bare with { Known = 6, Enemies = [] };
+    Ok(rejected.Decide(finished).Verb == Verb.Stop, "no unsolicited summon on failed recall");
+    var manual = New(w, Mode.Collect, 4);
+    manual.Accepted(w, manual.Decide(w));
+    Ok(manual.Decide(finished with { Pet = true, ActiveHorn = 2, HornPets = [1, 3, 4] }).Verb == Verb.Stop,
+        "leave manual companion in place");
+    var removed = New(w, Mode.Collect, 4);
+    removed.Accepted(w, removed.Decide(w));
+    var empty = finished with { HornPets = [3, 0, 0] };
+    Ok(removed.Decide(empty).Verb == Verb.Wait &&
+        removed.Decide(empty with { Now = empty.Now + 1600 }).Verb == Verb.Stop, "never blow a repurposed horn");
+    var retry = New(w, Mode.Collect, 4);
+    retry.Accepted(w, retry.Decide(w));
+    for (int n = 0; n < 3; ++n)
+    {
+        var frame = finished with { Now = finished.Now + n * 2000 };
+        var order = retry.Decide(frame);
+        Ok(order.Verb == Verb.Summon, "retry unconfirmed return " + n);
+        retry.Accepted(frame, order);
+    }
+    Ok(retry.Decide(finished with { Now = finished.Now + 6000 }).Verb == Verb.Stop, "unconfirmed summon retries bounded");
+    Ok(New(w, Mode.Collect, 4, new() { RecallPet = false }).Decide(w).Id == Skill.Capture,
+        "respect disabled auto recall");
+    Ok(New(w, Mode.Collect, 4).Decide(w with { ActiveHorn = 0 }).Verb != Verb.Recall,
+        "avoid recalling unidentified companion");
+}
+// A horn cooldown interrupted by another fight cannot expire while we defend.
+{
+    var w = Base(8) with { Pet = true, Enemies = [MobAt(37)] };
+    var output = new List<string>();
+    var run = new Runner(Mode.Together, new Options(), w, 4, output.Add);
+    var recall = run.Decide(w);
+    run.Accepted(w, recall);
+    var marked = w with { Pet = false, ActiveHorn = 0, Now = w.Now + 1400 };
+    run.Accepted(marked, run.Decide(marked));
+    var finished = marked with { Known = 6, Enemies = [], Now = w.Now + 5000 };
+    var summon = run.Decide(finished);
+    Ok(summon.Verb == Verb.Summon, "combined mode restores before next route");
+    run.Failed(finished, summon, "cooldown");
+    var aggro = finished with { Now = finished.Now + 1600, Combat = true, Enemies = [MobAt(321, free: false)] };
+    Ok(run.Decide(aggro).Verb == Verb.Skill, "defend instead of retrying horn");
+    var safe = finished with { Now = finished.Now + 15500 };
+    var again = run.Decide(safe);
+    Ok(again.Verb == Verb.Summon && again.Id == Skill.Horn, "post-combat restoration time window");
+    run.Accepted(safe, again);
+    Ok(!output.Any(t => t.Contains("已确认 库西")), "no premature pet confirmation");
+    run.Decide(safe with { Now = safe.Now + 1900, Pet = true, ActiveHorn = 1 });
+    Ok(output.Any(t => t.Contains("已确认 库西")), "observe actual pet before logging success");
 }
 // Reproduce vnavmesh RetryOnStuck, delayed replies, circling and left/right recovery.
 {

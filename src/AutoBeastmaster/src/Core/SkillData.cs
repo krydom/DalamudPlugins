@@ -8,6 +8,14 @@ internal static partial class Skill
         Seeds = 44899, Scaleskin = 44901, SoulCrush = 44902, Cheer = 44904, Rally = 44905,
         Risen = 44932, Calamity = 44933, HostileRelease = 47092, Trick = 47093;
 
+    public const uint HornTwo = 44892, HornThree = 44894;
+    public static uint HornAction(int slot) => slot switch { 1 => Horn, 2 => HornTwo, 3 => HornThree, _ => 0 };
+    public static int HornSlot(uint id) => id switch { Horn => 1, HornTwo => 2, HornThree => 3, _ => 0 };
+    public static string HornName(uint action) => action switch
+    {
+        Horn => "一号兽笛", HornTwo => "二号兽笛", HornThree => "三号兽笛", _ => "未知兽笛"
+    };
+
     // The allow-list also constrains adjusted actions. Never turn a borrowed ability
     // into an uncontrolled dash, ground target or party-targeted cast.
     internal static readonly Dictionary<uint, (int Level, string Name)> Book = new()

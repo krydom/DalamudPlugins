@@ -149,12 +149,16 @@ internal sealed unsafe class Actions
                     am->UseAction(ActionType.Item, a.Id, pc.GameObjectId, 0xFFFF, ActionManager.UseActionMode.Macro);
             case Verb.Recall:
                 reason = "回收指令不可用，继续捕获";
-                return !w.Mounted && w.Pet && am->GetActionStatus(ActionType.PetAction, 1) == 0 &&
-                    am->UseAction(ActionType.PetAction, 1);
+                return !w.Mounted && !w.Flying && w.Pet && w.HornPet(w.ActiveHorn) != 0 &&
+                    Skill.HornAction(w.ActiveHorn) == a.Id && am->BeastmasterPets[w.ActiveHorn - 1] == w.HornPet(w.ActiveHorn) &&
+                    am->GetActionStatus(ActionType.PetAction, 1) == 0 && am->UseAction(ActionType.PetAction, 1);
             case Verb.Summon:
-                reason = "一号兽笛未设置或暂不可用";
-                return !w.Mounted && !w.Pet && am->GetActionStatus(ActionType.Action, 44881) == 0 &&
-                    am->UseAction(ActionType.Action, 44881);
+                int slot = Skill.HornSlot(a.Id);
+                reason = $"{Skill.HornName(a.Id)}未设置或暂不可用";
+                if (w.Mounted || w.Flying || w.Pet || slot == 0 || (slot == 2 && w.Effective < 10) ||
+                    (slot == 3 && w.Effective < 20) || (a.Target != 0 && am->BeastmasterPets[slot - 1] != a.Target))
+                    return false;
+                return am->GetActionStatus(ActionType.Action, a.Id) == 0 && am->UseAction(ActionType.Action, a.Id);
             case Verb.Skill:
                 if (w.Mounted || S.Objects.SearchById(a.Target) is not IBattleNpc m || m.IsDead || !m.IsTargetable ||
                     m.Address == 0 || m.GameObjectId != a.Target || m.CurrentHp == 0)
@@ -169,7 +173,8 @@ internal sealed unsafe class Actions
                 float remaining = cooling ? am->GetRecastTime(ActionType.Action, Skill.Smash)
                     - am->GetRecastTimeElapsed(ActionType.Action, Skill.Smash) : 0;
                 // Some checks require that the player already faces the target.
-                if (!cooling || (remaining >= .72f && a.Extras is { Length: > 0 }))
+                if (!cooling || (remaining >= .72f && a.Extras is { Length: > 0 }) ||
+                    (w.Combat && remaining <= .45f))
                 {
                     var pos = m.Position;
                     am->AutoFaceTargetPosition(&pos, a.Target);

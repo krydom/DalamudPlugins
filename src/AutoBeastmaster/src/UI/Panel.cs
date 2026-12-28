@@ -179,6 +179,7 @@ internal sealed class Panel(Plugin plugin)
         Gap();
         ImGui.TextColored(Mint, "图鉴与捕获");
         changed |= ImGui.Checkbox("捕获前回收同行魔兽", ref O.RecallPet);
+        Hint("自动回收后，击杀目标并脱战时会按原魔兽召回。若已有其他同行魔兽，不会替换。");
         changed |= ImGui.Checkbox("搜索 B 级狩猎怪", ref O.Hunts);
         Line();
         changed |= ImGui.Checkbox("搜索奇美拉、贝希摩斯临危受命", ref O.SpecialFates);

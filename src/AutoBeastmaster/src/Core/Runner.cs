@@ -79,7 +79,7 @@ internal sealed partial class Runner
     public void Resume(long now)
     {
         lastProgress = now;
-        busySince = bookWait = recoverySince = loadAt = 0;
+        busySince = bookWait = recoverySince = loadAt = returnSince = 0;
         ResetTarget();
         ResetPatrol();
         movingTo = mountedFor = "";
@@ -118,6 +118,8 @@ internal sealed partial class Runner
             fightEvent = 0;
             log($"抵达 {Catalog.Place(zone)}");
         }
+        if (w.Combat || w.Mounted)
+            returnSince = 0;
         if (w.Busy || w.Casting)
         {
             if (busySince == 0)
@@ -192,6 +194,8 @@ internal sealed partial class Runner
                 return now - unknownCombat > 30000 ? Order.End("战斗中找不到可确认的敌人，请检查仇恨或视线") : Order.Wait("等待仇恨列表或脱战");
             }
             unknownCombat = 0;
+            if (RestoreCompanion(w) is { } summon)
+                return summon;
         }
         if (Mode == Mode.Level && w.Level >= limit)
             return Order.End($"已达到练级目标 Lv.{limit}");
@@ -313,10 +317,15 @@ internal sealed partial class Runner
                 log("已请求穿戴推荐装备");
                 break;
             case Verb.Recall:
-                skipRecallUntil = w.Now + 20000;
+                RememberCompanion(w);
                 nextAction = w.Now + 1100;
                 break;
             case Verb.Summon:
+                if (a.Target != 0)
+                {
+                    ++returnAttempts;
+                    log($"已请求召回 {Catalog.Entry((int)a.Target).Name} · {Skill.HornName(a.Id)}");
+                }
                 hornAt = w.Now + 15000;
                 nextAction = w.Now + 1700;
                 break;
@@ -348,6 +357,12 @@ internal sealed partial class Runner
                 skipRecallUntil = w.Now + 60000;
                 break;
             case Verb.Summon:
+                if (a.Target != 0)
+                {
+                    ++returnAttempts;
+                    nextAction = w.Now + 800;
+                    lastRequest = "等待兽笛就绪";
+                }
                 hornAt = w.Now + 60000;
                 break;
             case Verb.Mount:

@@ -9,7 +9,8 @@ internal sealed partial class Runner
     private int shots;
     private double lastMarkHp;
     private bool attacked;
-    private long skipRecallUntil;
+    private long skipRecallUntil, lostRangeAt, nextStepAt, lostEnemyAt;
+    private bool closing;
 
     private bool Available(World w, Mob m) => m.Hp > 0 && m.MaxHp > 0 && ignored.GetValueOrDefault(m.Id) <= w.Now;
     private Beast? Species(World w, Mob m)
@@ -43,13 +44,24 @@ internal sealed partial class Runner
         attacked = false;
         lastMarkHp = 101;
         lastHp = 0;
-        missingSince = lastHit = 0;
+        missingSince = lastHit = lostRangeAt = nextStepAt = lostEnemyAt = 0;
+        closing = false;
     }
 
     private Order? ContinueFight(World w)
     {
         var current = target == 0 ? null : w.Enemies.Find(m => m.Id == target && m.Hp > 0);
-        if (current != null && w.Combat && current.Free && !current.Aggro && w.Enemies.Any(m => m.Aggro && Available(w, m)))
+        if (current == null && target != 0 && attacked && w.Combat && !w.Enemies.Any(m => m.Aggro && Available(w, m)))
+        {
+            if (lostEnemyAt == 0)
+                lostEnemyAt = w.Now;
+            if (w.Now - lostEnemyAt < 600)
+                return Order.Wait("等待当前目标状态刷新");
+        }
+        else
+            lostEnemyAt = 0;
+        if (current != null && w.Combat && !current.Aggro && !attacked &&
+            w.Enemies.Any(m => m.Aggro && Available(w, m) && (current.Free || m.Melee)))
         {
             ResetTarget();
             current = null;
@@ -99,6 +111,33 @@ internal sealed partial class Runner
         return null;
     }
 
+    // One failed range/LoS sample is not a reason to cancel the combo. While
+    // holding our position, Actions still faces the target and rechecks the
+    // selected action against the live client before issuing it.
+    private bool NeedsApproach(World w, Mob m, bool marking)
+    {
+        if (marking ? m.Reach : m.Melee)
+        {
+            lostRangeAt = 0;
+            closing = false;
+            return false;
+        }
+        if (closing)
+            return true;
+        bool nearby = w.Distance(m) - m.Radius <= (marking ? 11.5f : 4.5f);
+        if (nearby && (w.Combat || attacked || m.Aggro))
+        {
+            if (lostRangeAt == 0)
+                lostRangeAt = w.Now;
+            long blocked = w.Now - lostRangeAt;
+            if (blocked < 850 || w.Now < nextStepAt || (w.GcdRemaining > .35f && blocked < 2400))
+                return false;
+        }
+        closing = true;
+        nextStepAt = w.Now + 2400;
+        return true;
+    }
+
     private Order Engage(World w, Mob m, Beast? b)
     {
         if (target != m.Id)
@@ -142,11 +181,16 @@ internal sealed partial class Runner
             }
             return Go(w, m.Position, $"m{m.Id}", status, targetId: m.Id);
         }
-        if (capture && o.RecallPet && w.Pet && !w.Combat && w.Now >= skipRecallUntil)
-            return new(Verb.Recall, "捕获前尝试回收同行魔兽");
-        if (!capture && o.Horn && Training(w) && !w.Pet && hornAt <= w.Now && w.Distance(m) < 24 && !w.Combat)
-            return new(Verb.Summon, "吹奏一号兽笛", Id: 44881);
-        if (!(mark ? m.Reach : m.Melee))
+        if (capture && o.RecallPet && w.Pet && !w.Combat && !attacked && returnHorn == 0 &&
+            w.Now >= skipRecallUntil && w.HornPet(w.ActiveHorn) != 0 && (m.Reach || w.Distance(m) <= 10 + m.Radius))
+        {
+            if (w.Now < companionReadyAt)
+                return Order.Wait("同行魔兽已返回，准备下一次捕获");
+            return new(Verb.Recall, "捕获前尝试回收同行魔兽", m.Id, Skill.HornAction(w.ActiveHorn));
+        }
+        if (!capture && o.Horn && Training(w) && !w.Pet && returnHorn == 0 && hornAt <= w.Now && w.Distance(m) < 24 && !w.Combat)
+            return new(Verb.Summon, "吹奏一号兽笛", Id: Skill.Horn);
+        if (NeedsApproach(w, m, mark))
             return Go(w, m.Position, $"m{m.Id}", status, targetId: m.Id);
         uint action = mark ? Skill.Capture : Skill.Combo(w.Effective, w.Combo);
         // Captures and duty assists must never inherit offensive pet commands.
@@ -164,7 +208,11 @@ internal sealed partial class Runner
         if (a.Target != target)
             return;
         if (!Skill.OnSelf(a.Id))
+        {
             attacked = true;
+            lostRangeAt = 0;
+            closing = false;
+        }
         if (a.Id == Skill.Capture)
         {
             shots++;

@@ -102,6 +102,11 @@ internal sealed record World
     public Vector3? AirGround;
     public bool AirProbeMissing;
     public bool BookReady, Pet;
+    public byte ActiveHorn;
+    public byte[] HornPets = [];
+    public byte HornPet(int slot) => slot is >= 1 and <= 3 && slot <= HornPets.Length &&
+        HornPets[slot - 1] is >= 1 and <= 50 ? HornPets[slot - 1] : (byte)0;
+    public float GcdRemaining;
     public ulong Known, OwnedJars, Selected, CanTrade;
     public int Low, High;
     public ushort Inside, Synced;

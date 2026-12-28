@@ -163,6 +163,9 @@ internal sealed unsafe class Client
         var act = ActionManager.Instance();
         if (act != null && !w.Mounted && !w.Duty)
         {
+            if (w.Combat && act->IsRecastTimerActive(ActionType.Action, Skill.Smash))
+                w.GcdRemaining = act->GetRecastTime(ActionType.Action, Skill.Smash) -
+                    act->GetRecastTimeElapsed(ActionType.Action, Skill.Smash);
             if (act->Combo.Timer > 0)
                 w.Combo = act->Combo.Action;
             if (w.Combat && w.Combo is not (Skill.Smash or Skill.Bite))
@@ -184,7 +187,9 @@ internal sealed unsafe class Client
         if (!w.Mounted && !w.Duty && gauges != null && gauges->ClassJobId == 43 && act != null)
         {
             var g = gauges->Beastmaster;
-            w.Pet |= g.ActiveBattlehorn is >= 1 and <= 3;
+            w.ActiveHorn = g.ActiveBattlehorn;
+            w.HornPets = act->BeastmasterPets.ToArray();
+            w.Pet |= w.ActiveHorn is >= 1 and <= 3;
             bool attuned = false;
             foreach (var buff in pc.StatusList)
                 if (buff.StatusId == 4601)

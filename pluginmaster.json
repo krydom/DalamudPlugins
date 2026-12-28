@@ -84,7 +84,7 @@
     "Author": "krydom",
     "Name": "AutoBeastmaster · 驯兽师",
     "InternalName": "AutoBeastmaster",
-    "AssemblyVersion": "1.0.3.0",
+    "AssemblyVersion": "1.0.4.0",
     "DalamudApiLevel": 15,
     "ApplicableVersion": "any",
     "Punchline": "国服驯兽师 1–50 级练级、野外捕获、图鉴查缺与副本捕获辅助。",
@@ -100,12 +100,12 @@
     ],
     "LoadRequiredState": 0,
     "CanUnloadAsync": false,
-    "Changelog": "追怪时保留正常前进的路线，修复重算打断脱困计时。卡住先跳跃，仍受阻再尝试骑乘起飞或地面绕行，确认离地后再规划飞行路线。",
+    "Changelog": "修复近身战斗因短暂距离或视线波动反复寻路的问题。捕获前自动回收的魔兽会在击杀并脱战后按原魔兽召回，支持换槽、重试和同行确认。",
     "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoBeastmaster",
     "AcceptsFeedback": false,
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoBeastmaster/1.0.3.0.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoBeastmaster/1.0.3.0.zip",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoBeastmaster/1.0.4.0.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/krydom/DalamudPlugins/main/plugins/AutoBeastmaster/1.0.4.0.zip",
     "DownloadCount": 0,
-    "LastUpdate": 1798448985
+    "LastUpdate": 1798450933
   }
 ]
