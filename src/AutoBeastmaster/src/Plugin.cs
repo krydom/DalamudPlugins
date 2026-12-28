@@ -36,6 +36,7 @@ public sealed class Plugin : IDalamudPlugin
     internal string Status { get; private set; } = "就绪 · 选择运行方式";
     internal List<string> History { get; } = [];
     internal bool MovingReady => nav.IsReady;
+    internal string LastSkill => actions.LastSkill;
     internal bool Running => Task != null || pending.HasValue;
     internal string Detail { get; private set; } = "";
     private readonly Panel panel;
@@ -59,7 +60,7 @@ public sealed class Plugin : IDalamudPlugin
         Config.Options.Normalize();
         Config.Skip ??= [];
         path = new(pi);
-        nav = new(path);
+        nav = new(path, Actions.TryJump, Log);
         panel = new(this);
         foreach (var cmd in new[] { "/autobeastmaster", "/abm" })
             if (S.Commands.AddHandler(cmd, new CommandInfo(Command)
@@ -125,7 +126,7 @@ public sealed class Plugin : IDalamudPlugin
                 Pause(false);
                 break;
             case "stop":
-                Stop("已手动停止");
+                ManualStop();
                 break;
             case "status":
                 S.Chat.Print($"[AutoBeastmaster] {Status}  {Detail}");
@@ -194,13 +195,14 @@ public sealed class Plugin : IDalamudPlugin
             {
                 if (path.Running || path.Pending || !path.Allowed)
                 {
-                    Stop("vnavmesh 正忙或已关闭移动，请先停止其他移动任务");
+                    Stop("vnavmesh 正忙或已关闭移动。若确认是残留路径，可用 /vnav stop 后重新启动");
                     return;
                 }
             }
             catch (Exception) { Stop("野外模式需要安装并启用 vnavmesh"); return; }
         }
         Save();
+        actions.ClearSkill();
         Task = new(mode, Config.Options, w, mask, Log, spend);
         Paused = false;
         if (spend != 0)
@@ -241,6 +243,11 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (Exception ex) { S.Log.Warning(ex, "停止自己的 vnavmesh 路径失败"); }
     }
+    internal void ManualStop()
+    {
+        bool active = Running || nav.Settling;
+        Stop(active ? "已手动停止" : "本插件当前无任务。若确认存在残留寻路，可使用 /vnav stop");
+    }
     internal void Stop(string why, bool print = true)
     {
         Task = null;
@@ -260,7 +267,13 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             long now = Environment.TickCount64;
-            if (disposed || now < nextTick || (!Running && !panel.Open))
+            if (disposed)
+                return;
+            // vnavmesh may finish an automatic retry after stop/pause or after
+            // we switched to combat. Observe that one result even with UI closed.
+            if (nav.Settling)
+                nav.PollStop(now, S.Client.TerritoryType);
+            if (now < nextTick || (!Running && !panel.Open))
                 return;
             nextTick = now + (Running && !Paused ? 160 : 950);
             Frame = client.Read(Running && !Paused);

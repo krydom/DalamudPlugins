@@ -21,7 +21,7 @@ internal sealed class Vnavmesh(IDalamudPluginInterface pi) : IPathApi
     public bool Allowed => allowed();
     public bool Running => running();
     public bool Pending => pending();
-    public Vector3? End => list() is { Count: > 0 } path ? path[^1] : null;
+    public IReadOnlyList<Vector3> Waypoints => list();
     public Vector3? Floor(Vector3 p, float r) => floor(p, false, r);
     public Vector3? Near(Vector3 p, float r, float h) => near(p, r, h);
     public Task<List<Vector3>> Find(Vector3 a, Vector3 b, bool fly, CancellationToken token) => find(a, b, fly, token);

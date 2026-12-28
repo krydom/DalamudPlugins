@@ -25,11 +25,23 @@ Catalog.Validate();
 var job = Sheet<ClassJob>().GetRow(43);
 Console.WriteLine($"CN 43 {job.Abbreviation}  {job.Name}");
 Check(job.Abbreviation.ToString() == "BST" || job.Name.ToString() == "驯兽师", "job");
-foreach (var (i, lv, name) in new (uint, int, string)[] { (44879, 1, "碎击斩"), (44880, 1, "捕获"), (44881, 1, "一号兽笛"), (44883, 2, "碎咬斧"), (44885, 12, "裂盾劈") })
+var actions = Sheet<Lumina.Excel.Sheets.Action>();
+foreach (var (id, skill) in Skill.Book)
 {
-    var a = Sheet<Lumina.Excel.Sheets.Action>().GetRow(i);
-    Check(a.ClassJob.RowId == 43 && a.ClassJobLevel == lv && a.Name.ToString() == name && !a.IsPvP, $"{i} {a.Name} {a.ClassJob.RowId} {a.ClassJobLevel}");
+    var a = actions.GetRow(id);
+    var button = actions.GetRow(Skill.Button(id));
+    Check(button.ClassJob.RowId == 43 && a.ClassJobLevel == skill.Level &&
+        a.Name.ToString() == skill.Name && !a.IsPvP && !a.TargetArea, $"skill {id} {a.Name} Lv.{a.ClassJobLevel}");
+    Check(Skill.OnSelf(id) ? a.CanTargetSelf : a.CanTargetHostile, $"target {id}");
+    bool gcd = id is Skill.Smash or Skill.Bite or Skill.Split or Skill.Capture;
+    Check((a.CooldownGroup == 58) == gcd, $"cooldown group {id}");
 }
+Check(actions.GetRow(Skill.Bite).ActionCombo.RowId == Skill.Smash &&
+    actions.GetRow(Skill.Split).ActionCombo.RowId == Skill.Bite, "combo prerequisites");
+Check(actions.GetRow(Skill.Horn).Name.ToString() == "一号兽笛", "horn");
+Check(Sheet<GeneralAction>().GetRow(2).Name.ToString() == "跳跃", "jump");
+Check(Sheet<Status>().GetRow(4601).Name.ToString() == "人兽同调", "kinship");
+Console.WriteLine($"CN actions · {Skill.Book.Count} combat actions / horn / jump / kinship");
 Check(Sheet<PetAction>().GetRow(1).Name.ToString() == "回收", "回收");
 Check(Sheet<Status>().GetRow(4626).Name.ToString() == "待捕获", "捕获标记");
 var vendor = Sheet<ENpcBase>().GetRow(1059408);

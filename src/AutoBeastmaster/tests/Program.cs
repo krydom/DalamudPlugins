@@ -514,6 +514,182 @@ Ok(Skill.Combo(1, Skill.Smash) == Skill.Smash && Skill.Combo(2, Skill.Smash) == 
         Now = 850000
     }).Verb != Verb.Teleport, "keep travel in reserve");
 }
+// Priorities are tested separately from the native status/LoS checks.
+{
+    var enemy = MobAt(88888, 4, free: false);
+    var w = Base(48) with
+    {
+        Combat = true, Pet = true, Combo = Skill.Smash,
+        Enemies = [enemy], Gauge = new(140, 110, 0, true, Skill.BeastMode, Skill.HostileRelease, 1, 1)
+    };
+    var r = New(w, Mode.Level);
+    var a = r.Decide(w);
+    Ok(a.Id == Skill.Bite && a.Extras is { Length: > 1 }, "ordinary melee combo and supplements");
+    Ok(Skill.Select(a, false, 0, _ => true) == Skill.Bite, "ready combo has priority");
+    Ok(Skill.Select(a, false, 0, id => id != Skill.Bite) == Skill.Smash, "unavailable combo falls back");
+    Ok(Skill.Select(a, true, 1.6f, _ => true) == Skill.Trick, "pet opens affinity");
+    Ok(Skill.Select(a, true, 1.6f, id => id != Skill.Trick) == Skill.Avalanche, "pet cooling does not block player TP");
+    Ok(Skill.Select(a, true, .3f, _ => true) == 0, "no late weave");
+    Ok(Skill.Select(a, true, 1, _ => false) == 0, "no requests for unavailable skills");
+    Ok(Skill.Select(a with { Id = Skill.Capture }, true, 2, _ => true) == 0, "capture excludes burst");
+    Ok(Skill.Select(a with { Id = Skill.Capture }, false, 0, id => id != Skill.Capture) == 0, "no lethal fallback for mark");
+    Ok(r.Decide(w with { Combo = Skill.Bite }).Id == Skill.Split, "client combo advances");
+    Ok(New(w, Mode.Level, options: new() { SmartRotation = false }).Decide(w).Extras == null, "basic only switch");
+    Ok(Skill.NextAxe(3, 0, 200) == 0 && Skill.NextAxe(50, 1, 99) == 0, "axes cost TP and require level");
+    Ok(Skill.NextAxe(4, 0, 100) == Skill.Avalanche && Skill.NextAxe(4, 2, 100) == Skill.Avalanche, "level four");
+    Ok(Skill.NextAxe(8, 2, 100) == Skill.Mistral && Skill.NextAxe(14, 3, 100) == Skill.Spin &&
+        Skill.NextAxe(16, 4, 100) == Skill.Gale && Skill.NextAxe(16, 1, 100) == Skill.Avalanche, "clockwise axes");
+    Ok(Skill.NextAxe(50, 5, 250) == Skill.Calamity && Skill.NextAxe(50, 6, 250) == Skill.Risen, "cap transformations");
+    Ok(Skill.Button(Skill.Calamity) == Skill.Gale && Skill.Button(Skill.Risen) == Skill.Spin &&
+        Skill.Button(Skill.HostileRelease) == Skill.Release && Skill.Button(Skill.SoulCrush) == Skill.BeastMode, "adjusted buttons");
+    Ok(Skill.OnSelf(Skill.Borrow) && Skill.OnSelf(Skill.Release) && !Skill.OnSelf(Skill.Trick) &&
+        !Skill.OnSelf(Skill.HostileRelease) && !Skill.OnSelf(Skill.SoulCrush), "native target mode");
+    uint[] Choices(World state) => Skill.Supplements(state, enemy, true).ToArray();
+    foreach (int n in Enumerable.Range(1, 50))
+    {
+        var choices = Choices(w with { Effective = n });
+        Ok(choices.All(id => Skill.Book[id].Level <= n) && choices.Distinct().Count() == choices.Length,
+            $"effective level controls all supplements {n}");
+    }
+    Ok(Choices(w with { Effective = 6 }).Contains(Skill.Parting) &&
+        !Skill.Supplements(w with { Effective = 6 }, enemy, false).Contains(Skill.Parting), "explicit pet dismissal only");
+    Ok(Choices(w with { Gauge = w.Gauge with { Affinity = 3 } })[0] == Skill.Spin, "follow pet with matching axe");
+    Ok(Choices(w).Contains(Skill.Borrow) && Choices(w).Contains(Skill.HostileRelease), "attuned commands");
+    Ok(!Choices(w with { Gauge = w.Gauge with { Attuned = false } }).Any(id => id is Skill.Borrow or Skill.HostileRelease),
+        "no commands without attunement");
+    var buffs = Choices(w with { Gauge = w.Gauge with { TP = 0, PetTP = 0, Borrowed = Skill.Beastskin } });
+    Ok(buffs.Contains(Skill.Rally) && buffs.Contains(Skill.Cheer) && buffs.Contains(Skill.Beastskin) &&
+        !buffs.Contains(Skill.Borrow), "hearts and borrowed action");
+    Ok(!Choices(w with { Pet = false }).Any(id => id is Skill.Trick or Skill.Cheer or Skill.Borrow or Skill.HostileRelease),
+        "absent pet");
+    Ok(Choices(w with { Enemies = [enemy, MobAt(777, id: 40)] }).All(id => id is Skill.Avalanche or Skill.Borrow),
+        "avoid splash on idle neighbor");
+    Ok(!Choices(w with { Duty = true }).Any() && !Choices(w with { Mounted = true }).Any() &&
+        !Choices(w with { Combat = false }).Any(), "no extra actions outside open combat");
+    Ok(!Skill.Supplements(w, enemy with { Marked = true }, true).Any(), "marked target stays safe");
+    Ok(!Choices(w with { Gauge = w.Gauge with { Borrowed = 44898 } }).Contains(44898u), "never borrowed dash");
+    var b = Catalog.Entry(2);
+    var neighbor = w with { Zone = b.Zone, Enemies = [enemy, enemy with { NameId = b.NameIds.First(), Id = 42 }] };
+    var protect = New(neighbor, Mode.Together, b.Bit).Decide(neighbor);
+    Ok(protect.Extras is { Length: > 0 } && !protect.Extras.Contains(Skill.Trick) &&
+        !protect.Extras.Contains(Skill.HostileRelease), "protect adjacent wanted species even before marking");
+    var hunted = w with { Zone = b.Zone, Enemies = [enemy with { NameId = b.NameIds.First() }] };
+    var catchRun = New(hunted, Mode.Collect, b.Bit);
+    var first = catchRun.Decide(hunted);
+    Ok(first.Id == Skill.Capture && first.Extras == null, "no burst before capture even with full gauges");
+    catchRun.Accepted(hunted, first);
+    var weak = hunted with { Now = hunted.Now + 3000, Enemies = [hunted.Enemies[0] with { Hp = 4, Marked = true }] };
+    var refresh = catchRun.Decide(weak);
+    Ok(refresh.Id == Skill.Capture && refresh.Extras == null, "safe low mark");
+    catchRun.Accepted(weak, refresh);
+    var finish = catchRun.Decide(weak with { Now = weak.Now + 3000 });
+    Ok(finish.Id == Skill.Bite && finish.Extras == null, "single-target finisher even if pet TP full");
+}
+// Reproduce vnavmesh RetryOnStuck, delayed replies, circling and left/right recovery.
+{
+    var w = Base();
+    var a = new Order(Verb.Move, "test", Point: new(0, 0, 25), Key: "m11", Target: 11);
+    var api = new PathStub();
+    int jumps = 0;
+    var nav = new Navigator(api, _ => { ++jumps; return true; });
+    NavState Tick(int dt) => nav.Move(w with { Now = w.Now + dt }, a);
+    void Follow(int dt)
+    {
+        api.PendingPath.SetResult([api.Goal]);
+        Ok(Tick(dt) == NavState.Moving && api.Running, "route accepted " + dt);
+    }
+    Tick(0);
+    Follow(100);
+    api.Running = false;
+    api.Pending = true;
+    Ok(Tick(600) == NavState.Moving && api.Stops == 0, "own automatic retry is not a conflict");
+    api.Pending = false;
+    api.Running = true;
+    Ok(Tick(820) == NavState.Moving && api.Stops == 0, "same endpoint retained");
+    Tick(3000);
+    Ok(jumps == 1 && api.Running, "one jump while following own path");
+    Tick(4700);
+    Ok(jumps == 1 && api.Stops == 1 && api.Goal.X < -2 && api.Goal.Z < 0, "left detour after failed jump");
+    Follow(4800);
+    var offset = api.Goal;
+    w = w with { Position = offset };
+    Tick(5350);
+    Ok(api.Stops == 2 && api.Goal == a.Point, "return to original target after detour");
+    Follow(5450);
+    Tick(8400);
+    Ok(api.Goal.X > offset.X + 2 && api.Stops == 3 && jumps == 1, "opposite detour");
+    Follow(8500);
+    Ok(Tick(11400) == NavState.RetryOther && !api.Running && api.Stops == 4, "bounded escape attempts");
+    w = Base();
+    Tick(12000);
+    Follow(12100);
+    api.Pending = true;
+    api.Running = false;
+    Tick(12600);
+    nav.Stop();
+    Ok(nav.Settling, "stop while simple move recomputes");
+    api.Pending = false;
+    api.Running = true;
+    nav.PollStop(w.Now + 12800, w.Zone);
+    Ok(!nav.Settling && !api.Running && api.Stops == 5, "late vnav retry stopped after user stop");
+    Tick(13000);
+    Follow(13100);
+    api.Pending = true;
+    api.Running = false;
+    nav.Stop();
+    api.Pending = false;
+    api.End = new(35, 0, 90);
+    api.Running = true;
+    nav.PollStop(w.Now + 13300, w.Zone);
+    Ok(api.Running && api.Stops == 5, "other destination survives late-stop guard");
+    api.Running = false;
+    Tick(14000);
+    Follow(14100);
+    api.Running = false;
+    api.Pending = true;
+    nav.Stop();
+    api.Pending = false;
+    api.Running = true;
+    nav.PollStop(w.Now + 14200, w.Zone + 1);
+    Ok(api.Running && !nav.Settling, "never cancel transfer destination");
+    api.Running = false;
+    w = w with { Combat = true };
+    Tick(15000);
+    Follow(15100);
+    for (int n = 1; n <= 9; ++n)
+    {
+        w = w with { Position = new(n % 2 == 0 ? -2 : 2, 0, 0) };
+        Tick(15100 + n * 1000);
+    }
+    Ok(!api.Running && jumps == 1 && api.Goal != a.Point, "oscillation despite motion, no combat jumping");
+    var pending = api.Token;
+    nav.Stop();
+    Ok(pending.IsCancellationRequested, "stop during escape cancels token");
+    w = Base() with { Mounted = true };
+    Tick(26000);
+    Follow(26100);
+    Tick(29200);
+    Ok(jumps == 1 && !api.Running && api.Goal != a.Point, "mounted detour without takeoff");
+    api.PendingPath.SetResult([new(0, 40, 0), api.Goal]);
+    Tick(29400);
+    Ok(!api.Running && api.Goal.X > 2, "reject vertical cliff and try opposite side");
+    nav.Stop();
+    w = Base();
+    Tick(31000);
+    var moving = api.Token;
+    var update = a with { Point = new(0, 0, 44) };
+    nav.Move(w with { Now = w.Now + 33200 }, update);
+    Ok(moving.IsCancellationRequested && api.Goal == update.Point, "moving target cancels stale job");
+    nav.Stop();
+    var max = Base(50);
+    var merchant = New(max, Mode.Exchange);
+    merchant.Failed(max, new(Verb.Move, "vendor", Key: "merchant"), "blocked");
+    Ok(merchant.Decide(max).Verb == Verb.Stop, "failed level 50 vendor path does not select a leveling camp");
+    var r = New(w, Mode.Level);
+    for (int n = 0; n < 3; ++n)
+        r.Failed(w, a, "blocked");
+    Ok(r.Decide(w).Verb == Verb.Stop, "repeated failures at same obstacle stop");
+}
 // Simulated run with fresh state on every observation. The harness supplies
 // a level on each grind kill, each actual territory change, the nine special
 // jars and the server's independent bestiary bit after a marked kill.
@@ -637,7 +813,9 @@ sealed class PathStub : IPathApi
     {
         get; set;
     }
-    public bool Pending => false;
+    public bool Pending { get; set; }
+    public IReadOnlyList<Vector3> Waypoints => End is { } tip ? [tip] : [];
+    public Vector3 Goal;
     public bool Fault;
     public int Stops;
     public Vector3? End
@@ -651,6 +829,7 @@ sealed class PathStub : IPathApi
     public Task<List<Vector3>> Find(Vector3 a, Vector3 b, bool fly, CancellationToken token)
     {
         Token = token;
+        Goal = b;
         PendingPath = new();
         return PendingPath.Task;
     }

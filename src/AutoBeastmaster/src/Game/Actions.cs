@@ -13,12 +13,24 @@ internal sealed unsafe class Actions
 {
     private long next, began;
     private (Verb, ulong, uint) operation;
+    public string LastSkill { get; private set; } = "";
+    public void ClearSkill() => LastSkill = "";
     public string LastReason { get; private set; } = "";
     public void Reset()
     {
         operation = default;
         next = began = 0;
         LastReason = "";
+    }
+
+    public static bool TryJump(World w)
+    {
+        var am = ActionManager.Instance();
+        if (am == null || w.Combat || w.Mounted || w.Flying || w.Busy || w.Casting || w.Blocked || w.Loading ||
+            w.Duty || w.Dead || S.Player.ContentId != w.Owner || S.Client.TerritoryType != w.Zone ||
+            S.Player.ClassJob.RowId != 43 || am->ActionQueued || am->AnimationLock > 0)
+            return false;
+        return am->GetActionStatus(ActionType.GeneralAction, 2) == 0 && am->UseAction(ActionType.GeneralAction, 2);
     }
 
     public bool Poll(World w, Order a, Runner run, out string? halt)
@@ -39,9 +51,14 @@ internal sealed unsafe class Actions
             halt = "角色状态改变，已终止操作";
             return false;
         }
-        bool sent = Send(w, a, out var reason);
+        bool sent = Send(w, a, out var reason, out uint used);
         if (sent)
         {
+            if (a.Verb == Verb.Skill)
+            {
+                LastSkill = Skill.Book[used].Name;
+                a = a with { Id = used, Status = $"{a.Status} · {LastSkill}" };
+            }
             run.Accepted(w, a);
             Reset();
             return true;
@@ -63,8 +80,9 @@ internal sealed unsafe class Actions
         return false;
     }
 
-    private static bool Send(World w, Order a, out string reason)
+    private static bool Send(World w, Order a, out string reason, out uint used)
     {
+        used = 0;
         reason = "等待客户端就绪";
         var pc = S.Objects.LocalPlayer;
         var am = ActionManager.Instance();
@@ -131,24 +149,49 @@ internal sealed unsafe class Actions
                     return false;
                 if (a.Id is not (Skill.Capture or Skill.Smash or Skill.Bite or Skill.Split))
                     return false;
-                var id = a.Id;
-                if (id is Skill.Bite or Skill.Split && !S.Unlocks.IsActionUnlocked(S.Data.GetExcelSheet<JobAction>().GetRow(id)))
-                    id = Skill.Smash;
-                if (!ActionManager.CanUseActionOnTarget(id, (Native*)m.Address) ||
-                    ActionManager.GetActionInRangeOrLoS(id, (Native*)pc.Address, (Native*)m.Address) != 0)
-                    return false;
                 if (!w.Duty && S.Targets.Target?.GameObjectId != m.GameObjectId)
                     S.Targets.Target = m;
-                if (am->IsRecastTimerActive(ActionType.Action, id))
+                bool cooling = am->IsRecastTimerActive(ActionType.Action, Skill.Smash);
+                float remaining = cooling ? am->GetRecastTime(ActionType.Action, Skill.Smash)
+                    - am->GetRecastTimeElapsed(ActionType.Action, Skill.Smash) : 0;
+                // Some checks require that the player already faces the target.
+                if (!cooling || (remaining >= .72f && a.Extras is { Length: > 0 }))
                 {
-                    reason = "技能冷却中";
+                    var pos = m.Position;
+                    am->AutoFaceTargetPosition(&pos, a.Target);
+                }
+                uint blocked = 0;
+                bool Ready(uint id)
+                {
+                    if (!Skill.Book.TryGetValue(id, out var entry) || entry.Level > w.Effective)
+                        return false;
+                    uint baseId = Skill.Button(id);
+                    // Check the resolved skill again immediately before use. A 250 TP
+                    // axe must not silently become a dash or an unsafe area attack.
+                    if (am->GetAdjustedActionId(baseId) != id ||
+                        !S.Data.GetExcelSheet<JobAction>().TryGetRow(id, out var row) || row.IsPvP ||
+                        row.ClassJobLevel > w.Effective ||
+                        (row.UnlockLink.RowId != 0 && !S.Unlocks.IsActionUnlocked(row)))
+                        return false;
+                    bool self = Skill.OnSelf(id);
+                    if (!self && (!ActionManager.CanUseActionOnTarget(id, (Native*)m.Address) ||
+                        ActionManager.GetActionInRangeOrLoS(id, (Native*)pc.Address, (Native*)m.Address) != 0))
+                        return false;
+                    uint code = am->GetActionStatus(ActionType.Action, id, self ? pc.GameObjectId : m.GameObjectId);
+                    if (id == a.Id)
+                        blocked = code;
+                    return code == 0;
+                }
+                used = Skill.Select(a, cooling, remaining, Ready);
+                if (used == 0)
+                {
+                    reason = cooling ? $"连击冷却 · {remaining:F1} 秒" :
+                        blocked != 0 ? $"{Skill.Book[a.Id].Name} 暂不可用 ({blocked})" : "等待距离、视线或技能就绪";
                     return false;
                 }
-                var pos = m.Position;
-                am->AutoFaceTargetPosition(&pos, a.Target);
-                var code = am->GetActionStatus(ActionType.Action, id, a.Target);
-                reason = code != 0 ? $"技能 {id} 暂不可用 ({code})" : "等待发出技能";
-                return code == 0 && am->UseAction(ActionType.Action, id, a.Target);
+                bool onSelf = Skill.OnSelf(used);
+                reason = $"等待发出 {Skill.Book[used].Name}";
+                return am->UseAction(ActionType.Action, used, onSelf ? pc.GameObjectId : m.GameObjectId);
             default:
                 return false;
         }

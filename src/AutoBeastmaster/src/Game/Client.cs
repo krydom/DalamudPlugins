@@ -146,8 +146,18 @@ internal sealed unsafe class Client
             w.CanFly = ps->CanFly || (currents > 0 && ps->IsAetherCurrentZoneComplete(currents));
         }
         var act = ActionManager.Instance();
-        if (act != null && act->Combo.Timer > 0)
-            w.Combo = act->Combo.Action;
+        if (act != null && !w.Mounted && !w.Duty)
+        {
+            if (act->Combo.Timer > 0)
+                w.Combo = act->Combo.Action;
+            if (w.Combat && w.Combo is not (Skill.Smash or Skill.Bite))
+            {
+                if (w.Effective >= 12 && act->IsActionHighlighted(ActionType.Action, Skill.Split))
+                    w.Combo = Skill.Bite;
+                else if (w.Effective >= 2 && act->IsActionHighlighted(ActionType.Action, Skill.Bite))
+                    w.Combo = Skill.Smash;
+            }
+        }
         if (!w.Duty)
             ReadFates(w);
         var pet = ui->Buddy.PetInfo.Pet;
@@ -155,6 +165,23 @@ internal sealed unsafe class Client
         uint petId = pet != null && pet->CurrentHealth > 0 ? pet->EntityId : 0;
         uint buddyId = chocobo != null && chocobo->CurrentHealth > 0 ? chocobo->EntityId : 0;
         w.Pet = !Empty(petId);
+        var gauges = JobGaugeManager.Instance();
+        if (!w.Mounted && !w.Duty && gauges != null && gauges->ClassJobId == 43 && act != null)
+        {
+            var g = gauges->Beastmaster;
+            w.Pet |= g.ActiveBattlehorn is >= 1 and <= 3;
+            bool attuned = false;
+            foreach (var buff in pc.StatusList)
+                if (buff.StatusId == 4601)
+                {
+                    attuned = true;
+                    break;
+                }
+            w.Gauge = new(g.TPGauge, g.PetTPGauge, (int)g.CurrentAffinity, attuned,
+                w.Effective >= 22 ? act->GetAdjustedActionId(Skill.BeastMode) : 0,
+                w.Effective >= 18 ? act->GetAdjustedActionId(Skill.Release) : 0,
+                g.MasteredInstinct, g.NaturalInstinct);
+        }
         Span<uint> hate = stackalloc uint[32];
         int count = 0;
         if (w.Combat)

@@ -115,7 +115,7 @@ internal sealed partial class Runner
         {
             lastHp = m.Hp;
             lastHit = w.Now;
-            badPaths = 0;
+            badPaths = localFailures = 0;
         }
         if (w.Now - lastHit > (w.Mounted ? 42000 : 31000))
         {
@@ -145,13 +145,22 @@ internal sealed partial class Runner
         if (!(mark ? m.Reach : m.Melee))
             return Go(w, m.Position, $"m{m.Id}", status, targetId: m.Id);
         uint action = mark ? Skill.Capture : Skill.Combo(w.Effective, w.Combo);
-        return new(Verb.Skill, status, m.Id, action);
+        // Captures and duty assists must never inherit offensive pet commands.
+        uint[]? extras = null;
+        if (!capture && o.SmartRotation && w.Combat && m.Melee)
+        {
+            bool protect = Capturing && (!w.BookReady || w.Enemies.Any(other => other.Id != m.Id &&
+                Site.Distance(m.Position, other.Position) < 16 + other.Radius && Species(w, other) != null));
+            extras = Skill.Supplements(w, m, o.PartingBlow && o.Horn, protect).ToArray();
+        }
+        return new(Verb.Skill, status, m.Id, action, Extras: extras);
     }
     private void OnSkill(World w, Order a)
     {
         if (a.Target != target)
             return;
-        attacked = true;
+        if (!Skill.OnSelf(a.Id))
+            attacked = true;
         if (a.Id == Skill.Capture)
         {
             shots++;

@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src/Core/Catalog.cs"/>
+    <Compile Include="../src/Core/SkillData.cs"/>
     <EmbeddedResource Include="../Data/*.json" LogicalName="ABM.%(Filename)%(Extension)" />
     <Reference Include="Lumina"><HintPath>$(DalamudLibPath)/Lumina.dll</HintPath></Reference>
     <Reference Include="Lumina.Excel"><HintPath>$(DalamudLibPath)/Lumina.Excel.dll</HintPath></Reference>

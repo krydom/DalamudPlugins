@@ -31,11 +31,29 @@ internal sealed class Panel(Plugin plugin)
     }
     private void StopButtons()
     {
-        if (ImGui.Button(plugin.Paused ? "继续" : "暂停"))
-            plugin.Pause(!plugin.Paused);
-        Line();
-        if (ImGui.Button("停止"))
-            plugin.Stop("已手动停止");
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(.70f, .12f, .15f, 1));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(.87f, .20f, .22f, 1));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(.56f, .08f, .10f, 1));
+        bool stop;
+        try { stop = ImGui.Button("停止", new Vector2(105, ImGui.GetFrameHeight())); }
+        finally { ImGui.PopStyleColor(3); }
+        Hint("停止本插件的任务、寻路和脱困，快捷命令 /abm stop。");
+        if (stop)
+            plugin.ManualStop();
+        if (plugin.Task != null)
+        {
+            Line();
+            if (ImGui.Button(plugin.Paused ? "继续" : "暂停"))
+                plugin.Pause(!plugin.Paused);
+        }
+    }
+    private void CombatStatus()
+    {
+        if (plugin.Task is not { Mode: Mode.Level or Mode.Together or Mode.Collect })
+            return;
+        var g = Frame.Gauge;
+        var recent = string.IsNullOrEmpty(plugin.LastSkill) ? "—" : plugin.LastSkill;
+        ImGui.TextDisabled($"技力 {g.TP}     魔兽技力 {(Frame.Pet ? g.PetTP.ToString() : "—")}     最近发出 {recent}");
     }
     public void Draw()
     {
@@ -51,6 +69,7 @@ internal sealed class Panel(Plugin plugin)
                     return;
                 ImGui.TextUnformatted($"{plugin.Task?.Purpose}     Lv.{Frame.Level}     {plugin.Count}");
                 Status();
+                CombatStatus();
                 StopButtons();
                 Line();
                 if (ImGui.Button("面板"))
@@ -61,19 +80,25 @@ internal sealed class Panel(Plugin plugin)
         }
         ImGui.SetNextWindowSize(new(758, 576), ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowSizeConstraints(new(575, 410), new(1800, 1500));
-        var visible = ImGui.Begin("AutoBeastmaster   ·   驯兽师###ABM", ref Open);
+        var visible = ImGui.Begin("AutoBeastmaster   ·   驯兽师###ABM", ref Open,
+            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         try
         {
             if (!visible)
                 return;
+            StopButtons();
+            Line();
             ImGui.TextColored(Soft, $"国服   /   {Plugin.DisplayVersion}     ");
             Line();
             if (Frame.Job == 43)
                 ImGui.TextUnformatted($"Lv.{Frame.Level}     生命 {Frame.Hp}%     魔兽图鉴 {plugin.Count}");
             else
                 ImGui.TextColored(Gold, "切换到驯兽师后启动");
-            Line();
-            ImGui.TextColored(plugin.MovingReady ? Mint : Gold, plugin.MovingReady ? "    寻路就绪" : "    寻路待加载");
+            if (ImGui.GetWindowWidth() > 690)
+            {
+                Line();
+                ImGui.TextColored(plugin.MovingReady ? Mint : Gold, plugin.MovingReady ? "    寻路就绪" : "    寻路待加载");
+            }
             ImGui.ProgressBar(Frame.BookReady ? Frame.Count / 50f : 0, new(-1, 5), "");
             Gap();
             Status();
@@ -83,9 +108,8 @@ internal sealed class Panel(Plugin plugin)
                 ImGui.TextDisabled($"{run.Purpose}    用时 {dt:hh\\:mm\\:ss}    起始 Lv.{run.InitialLevel}    新增 {run.Added} 种    传送 {run.Transfers}/{O.MaxTransfers}");
             }
             Gap();
-            if (Running)
-                StopButtons();
-            else
+            CombatStatus();
+            if (!Running)
             {
                 if (ImGui.Button("练到 50 并补图鉴"))
                     plugin.Start(Mode.Together);
@@ -101,17 +125,22 @@ internal sealed class Panel(Plugin plugin)
                 Hint("进入副本后启动。只给射程内已经接战的图鉴目标施加捕获，不会移动或开怪。");
             }
             Gap();
-            if (ImGui.BeginTabBar("ABMTabs"))
+            ImGui.BeginChild("ABMContent", new Vector2(0, 0), false);
+            try
             {
-                try
+                if (ImGui.BeginTabBar("ABMTabs"))
                 {
-                    Tab("运行设置", Settings);
-                    Tab("魔兽图鉴", Book);
-                    Tab("科纳格壶", Jars);
-                    Tab("运行记录", History);
+                    try
+                    {
+                        Tab("运行设置", Settings);
+                        Tab("魔兽图鉴", Book);
+                        Tab("科纳格壶", Jars);
+                        Tab("运行记录", History);
+                    }
+                    finally { ImGui.EndTabBar(); }
                 }
-                finally { ImGui.EndTabBar(); }
             }
+            finally { ImGui.EndChild(); }
         }
         finally { ImGui.End(); }
     }
@@ -131,6 +160,11 @@ internal sealed class Panel(Plugin plugin)
         ImGui.TextColored(Mint, "野外练级");
         bool changed = false;
         ImGui.BeginDisabled(Running);
+        changed |= ImGui.Checkbox("智能战斗循环", ref O.SmartRotation);
+        Hint("普通战斗结合有效等级、技力、魔兽和兽心属性穿插技能。关闭时仅用基础连击。捕获期间不追加爆发。");
+        Line();
+        changed |= ImGui.Checkbox("允许最后一击（会收回魔兽）", ref O.PartingBlow);
+        Hint("需同时开启智能战斗和一号兽笛。仅在低等级或有多只敌人已接战、周围没有其他目标时尝试。");
         changed |= ImGui.Checkbox("参加适级临危受命", ref O.Fates);
         Line();
         changed |= ImGui.Checkbox("练级时吹一号兽笛", ref O.Horn);
@@ -157,6 +191,7 @@ internal sealed class Panel(Plugin plugin)
         ImGui.Separator();
         Gap();
         ImGui.TextColored(Mint, "移动与传送");
+        ImGui.TextDisabled("自动脱困已启用 · 地面跳跃、两侧绕行、失败换点");
         changed |= ImGui.Checkbox("随机坐骑", ref O.Ride);
         Line();
         changed |= ImGui.Checkbox("解锁后飞行", ref O.Fly);

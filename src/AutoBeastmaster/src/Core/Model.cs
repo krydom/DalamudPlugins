@@ -18,6 +18,8 @@ public sealed class Options
     public bool Scout;
     public bool Ride = true;
     public bool Horn = true;
+    public bool SmartRotation = true;
+    public bool PartingBlow;
     public bool RecallPet = true;
     public bool Gear;
     public bool Fly = true;
@@ -102,6 +104,7 @@ internal sealed record World
     public int Low, High;
     public ushort Inside, Synced;
     public uint Combo;
+    public BeastGauge Gauge = new();
     public Crystal[] Crystals = [];
     public List<Mob> Enemies = [];
     public List<Event> Events = [];
@@ -110,14 +113,13 @@ internal sealed record World
     public float Distance(Mob m) => Vector3.Distance(Position, m.Position);
 }
 internal readonly record struct Order(Verb Verb, string Status, ulong Target = 0, uint Id = 0, Vector3 Point = default,
-    bool Project = false, bool Fly = false, string Key = "")
+    bool Project = false, bool Fly = false, string Key = "", uint[]? Extras = null)
 {
     public static Order Wait(string s) => new(Verb.Wait, s);
     public static Order End(string s) => new(Verb.Stop, s);
 }
-internal static class Skill
+internal static partial class Skill
 {
-    public const uint Smash = 44879, Capture = 44880, Bite = 44883, Split = 44885;
     public static uint Combo(int level, uint previous) => previous switch
     {
         Smash when level >= 2 => Bite,

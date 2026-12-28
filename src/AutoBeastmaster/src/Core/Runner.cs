@@ -47,7 +47,9 @@ internal sealed partial class Runner
     private readonly HashSet<int> attemptedJars = [];
     private readonly Dictionary<ulong, long> ignored = [];
     private readonly Dictionary<ushort, long> skippedFates = [];
-    private int level, exp, badPaths;
+    private int level, exp, badPaths, localFailures;
+    private Vector3 failurePosition;
+    private bool merchantBlocked;
     private uint zone, transferTo;
     private long lastProgress, busySince, arrivedAt, nextAction, teleportAt, loadAt, jarAt, bookWait, recoverySince;
     private Beast? jar;
@@ -80,7 +82,7 @@ internal sealed partial class Runner
         busySince = bookWait = recoverySince = loadAt = 0;
         ResetTarget();
         ResetPatrol();
-        mountFailures = 0;
+        mountFailures = localFailures = 0;
     }
     public Order Decide(World w)
     {
@@ -108,7 +110,7 @@ internal sealed partial class Runner
             arrivedAt = now;
             transferTo = 0;
             mountFailures = 0;
-            badPaths = 0;
+            badPaths = localFailures = 0;
             ResetTarget();
             ResetPatrol();
             fightEvent = 0;
@@ -121,6 +123,10 @@ internal sealed partial class Runner
             return now - busySince > 90000 ? Order.End("持续处于忙碌状态") : Order.Wait("等待读条、交互或过场结束");
         }
         busySince = 0;
+        if (merchantBlocked)
+            return Order.End("无法到达商人，已取消本轮兑换");
+        if (localFailures >= 3 && !w.Combat)
+            return Order.End("附近多条路线均无法通过，请检查地形后再启动");
         if (transferTo != 0)
         {
             if (w.Combat)
@@ -262,6 +268,7 @@ internal sealed partial class Runner
         }
         return Order.End($"图鉴 {w.Count}/50，仍缺所选 {missing.Count} 种。请查看「图鉴」和「记录」");
     }
+    private readonly HashSet<uint> seenSkills = [];
     private string lastRequest = "";
     public void Accepted(World w, Order a)
     {
@@ -284,6 +291,8 @@ internal sealed partial class Runner
                 break;
             case Verb.Skill:
                 OnSkill(w, a);
+                if (seenSkills.Add(a.Id) && Skill.Book.TryGetValue(a.Id, out var skill))
+                    log($"本轮首次发出 {skill.Name} · Lv.{w.Effective} · 技力 {w.Gauge.TP} / 魔兽 {w.Gauge.PetTP}");
                 break;
             case Verb.Exchange:
                 submitted |= 1UL << (int)a.Target;
@@ -342,11 +351,19 @@ internal sealed partial class Runner
                 mountFailures = 2;
                 break;
             case Verb.Move:
+                if (localFailures == 0 || Site.Distance(failurePosition, w.Position) > 12)
+                {
+                    localFailures = 0;
+                    failurePosition = w.Position;
+                }
+                ++localFailures;
                 if (a.Target != 0)
                 {
                     ignored[a.Target] = w.Now + 25000;
                     ResetTarget();
                 }
+                else if (a.Key == "merchant")
+                    merchantBlocked = true;
                 else if (fightEvent != 0)
                     SkipEvent(w);
                 else if (goal != null)

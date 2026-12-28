@@ -17,6 +17,11 @@ AutoBeastmaster 使用独立的任务调度、客户端适配、界面和验证�
 - [vnavmesh](https://github.com/awgil/ffxiv_navmesh) 的寻路接口，[ADS 购物流程文档](https://github.com/McVaxius/ADS/blob/main/docs/SHOP_PURCHASING.md) 的交易核对思路。
 - [官方职业指南](https://na.finalfantasyxiv.com/jobguide/beastmaster/)与[魔兽图鉴](https://ff14.huijiwiki.com/wiki/魔兽图鉴)用于核对图鉴来源及科纳格壶机制。
 
+## 战斗与导航参考
+
+- 战斗循环参照[官方职业指南](https://na.finalfantasyxiv.com/jobguide/beastmaster/)的技力与兽心协作机制，并对照 [RotationSolverReborn 的 BST 循环](https://github.com/FFXIV-CombatReborn/RotationSolverReborn/blob/0575b935d030c491e52787a44184588eedd20452/RotationSolver/Rotations/Limited/Beastmaster/BST_Reborn.cs)、[BossMod 的 BST 循环](https://github.com/awgil/ffxiv_bossmod/blob/dfc735144b0286b8183e76ce44f0b439a7a0a2c4/BossMod.Autorotation/Standard/xan/Melee/BST.cs)核对职业量谱和动作含义。动作名称、目标类型、等级与连击前置以国服客户端表校验。插件独立选择技能，运行时无需安装上述循环。
+- 参考 vnavmesh 的 [AsyncMoveRequest](https://github.com/awgil/ffxiv_navmesh/blob/38d2a24c3306f24640e64efe13915a78d301e878/vnavmesh/AsyncMoveRequest.cs) 核对自动重算和路径完成时序。脱困仅通过公开寻路接口和游戏内跳跃操作执行。
+
 ## 重新生成数据
 
 源码包内的 JSON 可以直接编译。重新生成时使用 Python 3.10 或更高版本。只有维护数据时才需要以下步骤。
