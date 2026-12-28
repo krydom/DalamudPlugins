@@ -6,7 +6,9 @@ internal sealed partial class Runner
     private uint lastHp;
     private Beast? prey;
     private long lastHit, missingSince, unknownCombat;
-    private int shots;
+    private int pendingMarks;
+    private long markSentAt;
+    private readonly HashSet<int> earlyMark = [];
     private double lastMarkHp;
     private bool attacked;
     private long skipRecallUntil, lostRangeAt, nextStepAt, lostEnemyAt;
@@ -40,7 +42,8 @@ internal sealed partial class Runner
     {
         target = 0;
         prey = null;
-        shots = 0;
+        pendingMarks = 0;
+        markSentAt = 0;
         attacked = false;
         lastMarkHp = 101;
         lastHp = 0;
@@ -90,6 +93,10 @@ internal sealed partial class Runner
                     missingSince = w.Now;
                 if (w.Now - missingSince < 2600 && !w.Combat)
                     return Order.Wait($"等待图鉴确认 · {prey.Name}");
+                // If a target disappeared before we could mark it, protect the next
+                // specimen of this species for the rest of the run.
+                if (lastMarkHp > 100 && earlyMark.Add(prey.Id))
+                    log($"{prey.Title} 未及标记就消失，本轮后续目标将提前标记");
                 var n = tries[prey.Id] = tries.GetValueOrDefault(prey.Id) + 1;
                 if (n >= o.CaptureAttempts)
                     Defer(prey, $"{n} 次接战后仍未确认解锁");
@@ -138,6 +145,21 @@ internal sealed partial class Runner
         return true;
     }
 
+    private enum Stage { Fight, Damage, Basic, PreMark, Mark, Finish }
+    private Stage CaptureStage(World w, Mob m, Beast b)
+    {
+        if (m.Percent <= o.CaptureHp)
+            return m.Marked && lastMarkHp <= o.CaptureHp ? Stage.Finish : Stage.Mark;
+
+        // A large level gap or other players attacking a rare FATE boss can
+        // leave no low-HP window. Place one early mark, then use the combo.
+        if (m.Marked)
+            return Stage.Basic;
+        if (w.Effective - m.Level >= 4 || m.Fate != 0 || earlyMark.Contains(b.Id) || lastMarkHp <= 100)
+            return Stage.PreMark;
+        return m.Percent <= Options.StopBurstHp ? Stage.Basic : Stage.Damage;
+    }
+
     private Order Engage(World w, Mob m, Beast? b)
     {
         if (target != m.Id)
@@ -149,6 +171,8 @@ internal sealed partial class Runner
             lastHp = m.Hp;
             if (b != null)
                 log($"尝试捕获 {b.Title} · {m.Name} Lv.{m.Level}");
+            else if (m.Fate == 0)
+                log($"{(m.Aggro ? "还击" : "野外练级")} · {m.Name} Lv.{m.Level}");
         }
         if (lastHp != m.Hp)
         {
@@ -164,13 +188,32 @@ internal sealed partial class Runner
             ResetTarget();
             return Order.Wait($"无法接近 {m.Name}，暂时跳过");
         }
-        bool capture = b != null && Need(w, b) && m.Level <= w.Effective;
-        bool mark = capture && Skill.NeedMark(m, w.Effective, o.CaptureHp, lastMarkHp) && (shots < 12 || m.Percent <= o.CaptureHp);
-        // Keep swinging after an immune or stale mark. Do not let a low HP
-        // target sit at 1 HP through repeated attempts.
-        if (shots >= 2 && (m.Percent <= o.CaptureHp && lastMarkHp <= o.CaptureHp || !m.Marked && m.Percent > o.CaptureHp))
-            mark = false;
-        string status = $"{(mark ? "捕获" : capture ? "收尾" : "战斗")} · {m.Name} Lv.{m.Level} · {m.Percent:F0}%";
+        if (b != null && !w.BookReady)
+            return Order.Wait("等待图鉴恢复后继续捕获");
+        var stage = b != null && Need(w, b) && m.Level <= w.Effective ? CaptureStage(w, m, b) : Stage.Fight;
+        bool capture = stage != Stage.Fight;
+        bool mark = stage is Stage.Mark or Stage.PreMark;
+        if (m.Marked)
+            pendingMarks = 0;
+        else if (mark && pendingMarks > 0)
+        {
+            // Only a status from this character confirms a mark. Rejected or
+            // delayed requests must never turn into a lethal combo.
+            if (w.Now - markSentAt < 2200)
+                return Order.Wait($"等待本人捕获标记 · {m.Name}");
+            if (pendingMarks >= 3)
+                return Order.End($"连续 3 次未确认本人捕获标记 · {m.Name}，已停止攻击");
+        }
+        string phase = stage switch
+        {
+            Stage.Damage => "正常压血",
+            Stage.Basic => "基础连击压血",
+            Stage.PreMark => "提前标记",
+            Stage.Mark => "低血量捕获",
+            Stage.Finish => "标记已确认 · 收尾",
+            _ => "战斗"
+        };
+        string status = $"{phase} · {m.Name} Lv.{m.Level} · {m.Percent:F0}%";
         if (w.Mounted)
         {
             if ((w.Distance(m) <= m.Radius + 9 && (w.Flying || Math.Abs(m.Position.Y - w.Position.Y) <= 5)) ||
@@ -193,9 +236,8 @@ internal sealed partial class Runner
         if (NeedsApproach(w, m, mark))
             return Go(w, m.Position, $"m{m.Id}", status, targetId: m.Id);
         uint action = mark ? Skill.Capture : Skill.Combo(w.Effective, w.Combo);
-        // Captures and duty assists must never inherit offensive pet commands.
         uint[]? extras = null;
-        if (!capture && o.SmartRotation && w.Combat && m.Melee)
+        if (stage is (Stage.Fight or Stage.Damage) && o.SmartRotation && w.Combat && m.Melee)
         {
             bool protect = Capturing && (!w.BookReady || w.Enemies.Any(other => other.Id != m.Id &&
                 Site.Distance(m.Position, other.Position) < 16 + other.Radius && Species(w, other) != null));
@@ -215,8 +257,10 @@ internal sealed partial class Runner
         }
         if (a.Id == Skill.Capture)
         {
-            shots++;
+            pendingMarks++;
+            markSentAt = w.Now;
             lastMarkHp = w.Enemies.Find(m => m.Id == target)?.Percent ?? 101;
+            log($"已请求捕获 · {prey?.Name} · 剩余 {lastMarkHp:F0}%");
         }
     }
 

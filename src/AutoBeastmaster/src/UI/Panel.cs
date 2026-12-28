@@ -161,11 +161,12 @@ internal sealed class Panel(Plugin plugin)
         bool changed = false;
         ImGui.BeginDisabled(Running);
         changed |= ImGui.Checkbox("智能战斗循环", ref O.SmartRotation);
-        Hint("普通战斗结合有效等级、技力、魔兽和兽心属性穿插技能。关闭时仅用基础连击。捕获期间不追加爆发。");
+        Hint("普通战斗结合有效等级、技力、魔兽和兽心属性穿插技能。关闭时仅用基础连击。图鉴目标剩余生命降至 40% 或已标记时停止爆发。");
         Line();
         changed |= ImGui.Checkbox("允许最后一击（会收回魔兽）", ref O.PartingBlow);
         Hint("需同时开启智能战斗和一号兽笛。仅在低等级或有多只敌人已接战、周围没有其他目标时尝试。");
         changed |= ImGui.Checkbox("参加适级临危受命", ref O.Fates);
+        Hint("练级时优先本图同级或低 1～4 级的合适场次。没有合适场次时，联动模式会先补图鉴，再打普通野怪。筛选原因见运行记录。");
         Line();
         changed |= ImGui.Checkbox("练级时吹一号兽笛", ref O.Horn);
         Line();
@@ -184,8 +185,8 @@ internal sealed class Panel(Plugin plugin)
         Line();
         changed |= ImGui.Checkbox("搜索奇美拉、贝希摩斯临危受命", ref O.SpecialFates);
         changed |= ImGui.Checkbox("自动使用已持有的所选科纳格壶（会消耗道具）", ref O.UseJars);
-        changed |= Slider("捕获收尾血量百分比", ref O.CaptureHp, 5, 80);
-        Hint("用捕获压血，达到此阈值后重施自己的标记，再用单体连击收尾。");
+        changed |= Slider("开始捕获的血量百分比", ref O.CaptureHp, 5, 80);
+        Hint("野外默认在 40% 时停爆发，20% 时使用捕获，确认自己的标记后单体收尾。易被秒杀的目标会提前标记，低血量时再补标。");
         changed |= Slider("每种最多尝试次数", ref O.CaptureAttempts, 1, 20);
         changed |= Slider("每种最多巡回轮数", ref O.Patrols, 1, 4);
         Gap();

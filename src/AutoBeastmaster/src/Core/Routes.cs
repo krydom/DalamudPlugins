@@ -197,10 +197,41 @@ internal sealed partial class Runner
             NextCamp(w);
         return Order.Wait(text + " · 等待刷新");
     }
-    private Event? ChooseEvent(World w) => w.Events.Where(e => e.Normal && e.Left > (e.Id == fightEvent ? 2 : 35)
-        && e.Progress < 100 && e.Level <= w.Level && e.Level >= Math.Max(1, w.Level - 4)
-        && skippedFates.GetValueOrDefault(e.Id) <= w.Now && (!e.Boss || e.Progress > 0))
-        .MinBy(e => e.Id == fightEvent ? -1 : Site.Distance(w.Position, e.Position) + 50 * (w.Level - e.Level) + (e.Boss ? 200 : 0));
+    [Flags]
+    private enum FateFilter { None = 0, Type = 1, Time = 2, Complete = 4, Level = 8, Skipped = 16, Boss = 32 }
+    private (uint Zone, int Level, FateFilter Reasons) lastFateMiss;
+    private Event? ChooseEvent(World w)
+    {
+        var reasons = FateFilter.None;
+        int minLevel = Math.Max(1, w.Level - 4);
+        bool Eligible(Event e)
+        {
+            var reason = !e.Normal ? FateFilter.Type :
+                e.Left <= (e.Id == fightEvent ? 2 : 35) ? FateFilter.Time :
+                e.Progress >= 100 ? FateFilter.Complete :
+                e.Level > w.Level || e.Level < minLevel ? FateFilter.Level :
+                skippedFates.GetValueOrDefault(e.Id) > w.Now ? FateFilter.Skipped :
+                e.Boss && e.Progress <= 0 ? FateFilter.Boss : FateFilter.None;
+            reasons |= reason;
+            return reason == FateFilter.None;
+        }
+        var chosen = w.Events.Where(Eligible)
+            .MinBy(e => e.Id == fightEvent ? -1 : Site.Distance(w.Position, e.Position) + 50 * (w.Level - e.Level) + (e.Boss ? 200 : 0));
+        if (chosen == null && lastFateMiss != (w.Zone, w.Level, reasons))
+        {
+            lastFateMiss = (w.Zone, w.Level, reasons);
+            List<string> why = [];
+            if (reasons.HasFlag(FateFilter.Type)) why.Add("非练级类型");
+            if (reasons.HasFlag(FateFilter.Level)) why.Add($"等级不符，需 Lv.{minLevel}～{w.Level}");
+            if (reasons.HasFlag(FateFilter.Time)) why.Add("剩余时间不足");
+            if (reasons.HasFlag(FateFilter.Complete)) why.Add("已完成");
+            if (reasons.HasFlag(FateFilter.Boss)) why.Add("首领进度为零");
+            if (reasons.HasFlag(FateFilter.Skipped)) why.Add("临时跳过");
+            string detail = why.Count == 0 ? "未读到本图进行中的场次" : $"无符合条件的场次（{string.Join("、", why)}）";
+            log($"临危受命 · {Catalog.Place(w.Zone)} Lv.{w.Level} · {detail}");
+        }
+        return chosen;
+    }
     private Event? ChooseSpecial(World w) => w.Events.FirstOrDefault(e => Catalog.Special.TryGetValue(e.Id, out var b) &&
         b.Zone == w.Zone && Need(w, b) && !deferred.ContainsKey(b.Id) && b.Level <= w.Level &&
         skippedFates.GetValueOrDefault(e.Id) <= w.Now && e.Left > 2 && e.Progress < 100);
@@ -218,6 +249,7 @@ internal sealed partial class Runner
     }
     private Order DoEvent(World w, Event e)
     {
+        lastFateMiss = default;
         if (fightEvent != e.Id)
         {
             fightEvent = e.Id;

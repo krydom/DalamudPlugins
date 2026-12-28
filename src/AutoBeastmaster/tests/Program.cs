@@ -84,16 +84,16 @@ foreach (var b in Catalog.Book.Where(b => b.Sites.Length > 0))
         Enemies = [MobAt(b.NameIds.First(), b.Level)]
     };
     var r = New(w, Mode.Collect, b.Bit);
-    var mark = r.Decide(w);
-    Ok(mark.Verb == Verb.Skill && mark.Id == Skill.Capture, "mark " + b.Title + mark.Status);
-    r.Accepted(w, mark);
+    var opener = r.Decide(w);
+    Ok(opener.Verb == Verb.Skill && opener.Id == Skill.Smash, "same-level opener " + b.Title + opener.Status);
+    r.Accepted(w, opener);
     var low = w.Enemies[0] with
     {
         Hp = 7,
         Free = false,
         Fighting = true,
         Aggro = true,
-        Marked = true
+        Marked = false
     };
     w = w with
     {
@@ -101,12 +101,14 @@ foreach (var b in Catalog.Book.Where(b => b.Sites.Length > 0))
         Combat = true,
         Enemies = [low]
     };
-    var refresh = r.Decide(w);
-    Ok(refresh.Id == Skill.Capture, "low mark " + b.Id);
-    r.Accepted(w, refresh);
+    var mark = r.Decide(w);
+    Ok(mark.Id == Skill.Capture && mark.Extras == null, "low mark " + b.Id);
+    r.Accepted(w, mark);
+    Ok(r.Decide(w with { Now = w.Now + 500 }).Verb == Verb.Wait, "await own mark " + b.Id);
     w = w with
     {
-        Now = w.Now + 3000
+        Now = w.Now + 3000,
+        Enemies = [low with { Marked = true }]
     };
     Ok(r.Decide(w).Id == Skill.Smash, "finish " + b.Id);
     w = w with
@@ -202,6 +204,48 @@ Console.WriteLine($"Routes / species / duty / level: {checks} checks");
         Now = w.Now + 9500
     }).Verb == Verb.Stop, "unconfirmed item never used twice");
 }
+// Middle La Noscea at Lv.10. An eligible event wins before selecting a
+// wild target, but it must not interrupt an existing fight.
+{
+    var point = Catalog.Routes[10].First(c => c.Zone == 134).World;
+    var sprite = MobAt(56, 10) with { Name = "水元精", Position = point };
+    var sprout = MobAt(405, 7, 11) with { Name = "小蔓德拉", Position = point };
+    var w = Base(10, 134) with { Known = Catalog.All, Position = point, Enemies = [sprite, sprout] };
+    var log = new List<string>();
+    Runner Run() => new(Mode.Together, new Options { Ride = false, Horn = false }, w, Catalog.All, log.Add);
+    var r = Run();
+    var start = r.Decide(w);
+    Ok(start.Id == Skill.Smash && start.Target == sprite.Id &&
+        log.Any(s => s.Contains("未读到本图")) && log.Any(s => s.Contains("野外练级 · 水元精")), "ordinary grind during gap");
+    var e = new Event(666, "active", 6, 10, 36, 0, point + new Vector3(60, 0, 0), 20, false, true);
+    var active = w with { Events = [e] };
+    Ok(r.Decide(active).Target == sprite.Id, "no interruption of selected enemy");
+    var next = Run();
+    var filtered = w with
+    {
+        Enemies = [sprout],
+        Events = [e with { Id = 201, Level = 5 }, e with { Id = 202, Level = 11 }, e with { Id = 203, Normal = false },
+            e with { Id = 204, Left = 35 }, e with { Id = 205, Boss = true }, e with { Id = 206, Progress = 100 }]
+    };
+    var grind = next.Decide(filtered);
+    Ok(grind.Id == Skill.Smash && grind.Target == sprout.Id && log.Any(s => s.Contains("野外练级 · 小蔓德拉")),
+        "known nearby species at minimum grind level");
+    var reason = log.Single(s => s.Contains("无符合条件的场次"));
+    Ok(new[] { "Lv.6～10", "非练级类型", "剩余时间不足", "首领进度为零", "已完成" }.All(reason.Contains),
+        "explain filtered FATEs");
+    var gap = filtered with { Enemies = [] };
+    next.Decide(gap);
+    next.Decide(gap);
+    Ok(log.Count(s => s == reason) == 1, "deduplicate reason while traveling");
+    Ok(next.Decide(active).Key == "e666", "appropriate FATE outranks new wild target");
+    Ok(next.Decide(active with { Events = [e with { Left = 3 }] }).Key == "e666", "keep active FATE near end");
+    next.Decide(gap);
+    Ok(log.Count(s => s == reason) == 2, "explain next gap after an event");
+    Ok(Run().Decide(active with { Events = [e with { Boss = true, Progress = 1, Level = 10 }] }).Key == "e666",
+        "same-level active boss is eligible");
+    Run().Decide(active with { Combat = true, Enemies = [sprite with { Aggro = true, Fighting = true, Free = false }] });
+    Ok(log.Any(s => s.Contains("还击 · 水元精")), "retaliation logged separately");
+}
 {
     var w = Base(32) with
     {
@@ -249,7 +293,9 @@ Console.WriteLine($"Routes / species / duty / level: {checks} checks");
         Now = w.Now + 3000,
         Enemies = [MobAt(37, id: 15)]
     };
-    Ok(r.Decide(w).Target == 15 && r.Added == 0, "retry unconfirmed target");
+    var retry = r.Decide(w);
+    Ok(retry.Target == 15 && r.Added == 0, "retry unconfirmed target");
+    Ok(retry.Id == Skill.Capture, "target lost before marking, protect the next specimen");
     Ok(New(w with
     {
         BookReady = false
@@ -588,6 +634,73 @@ Ok(Skill.Combo(1, Skill.Smash) == Skill.Smash && Skill.Combo(2, Skill.Smash) == 
     var finish = catchRun.Decide(weak with { Now = weak.Now + 3000 });
     Ok(finish.Id == Skill.Bite && finish.Extras == null, "single-target finisher even if pet TP full");
 }
+// The same-level crab should get a real opener. At 40% suppress all
+// supplements, at 20% mark, then require our own status before the finisher.
+{
+    var crab = Catalog.Entry(9);
+    var mob = MobAt(crab.NameIds[0], 10, free: false);
+    var w = Base(10, crab.Zone) with
+    {
+        Combat = true, Enemies = [mob], Combo = Skill.Smash,
+        Gauge = new(150, 200, 0, false, 0, 0, 0, 0)
+    };
+    World At(uint hp, int ms, bool marked = false) => w with
+    {
+        Now = w.Now + ms, Enemies = [mob with { Hp = hp, Marked = marked }]
+    };
+    var r = New(w, Mode.Together, crab.Bit);
+    var high = r.Decide(w);
+    Ok(high.Id == Skill.Bite && high.Extras?.Contains(Skill.Avalanche) == true, "normal rotation on full HP crab");
+    r.Accepted(w, high);
+    Ok(r.Decide(At(41, 2500)).Extras?.Length > 0, "weave above 40%");
+    foreach (uint hp in new uint[] { 40, 30, 21 })
+    {
+        var combo = r.Decide(At(hp, 3000 + (int)(40 - hp) * 100));
+        Ok(combo.Id == Skill.Bite && combo.Extras == null && Skill.Select(combo, true, 2, _ => true) == 0,
+            "only combo at " + hp);
+    }
+    var low = At(20, 5000);
+    var mark = r.Decide(low);
+    Ok(mark.Id == Skill.Capture && mark.Extras == null, "mark at 20%");
+    r.Accepted(low, mark);
+    Ok(r.Decide(At(1, 5600)).Verb == Verb.Wait, "sent does not imply own status");
+    Ok(r.Decide(At(1, 6000, true) with { BookReady = false }).Verb == Verb.Wait, "missing book during combat");
+    var finish = r.Decide(At(1, 6500, true));
+    Ok(finish.Id == Skill.Bite && finish.Extras == null, "finish on own mark with no burst");
+    Ok(r.Decide(At(1, 7700)).Id == Skill.Capture, "lost mark cannot enable lethal finisher");
+    var retry = New(w, Mode.Collect, crab.Bit);
+    for (int i = 0; i < 3; ++i)
+    {
+        var frame = At(1, i * 2600);
+        var attempt = retry.Decide(frame);
+        Ok(attempt.Id == Skill.Capture && attempt.Extras == null, "missing status retry " + i);
+        retry.Accepted(frame, attempt);
+        Ok(retry.Decide(At(1, i * 2600 + 500)).Verb == Verb.Wait, "allow status latency " + i);
+    }
+    Ok(retry.Decide(At(1, 7900)).Verb == Verb.Stop, "unconfirmed marks bounded without killing");
+    Ok(New(w, Mode.Level).Decide(low).Id == Skill.Bite, "level only never marks missing entry");
+    Ok(New(w, Mode.Together).Decide(low with { Known = w.Known | crab.Bit }).Extras?.Length > 0,
+        "known entry retains ordinary rotation at low HP");
+    Ok(New(w, Mode.Collect, crab.Bit, new() { CaptureHp = 25 }).Decide(At(25, 0)).Id == Skill.Capture,
+        "custom capture threshold");
+    Ok(New(w, Mode.Together, crab.Bit, new() { SmartRotation = false }).Decide(w).Extras == null,
+        "smart rotation switch applies to captures");
+    Ok(New(w, Mode.Collect, crab.Bit).Decide(w with { Level = 50, Effective = 10 }).Id == Skill.Bite,
+        "effective level controls overkill protection");
+    Ok(New(w, Mode.Collect, crab.Bit).Decide(w with { Level = 13, Effective = 13 }).Id == Skill.Bite,
+        "three levels below starts normally");
+    var fragile = w with { Level = 14, Effective = 14 };
+    var cautious = New(fragile, Mode.Collect, crab.Bit);
+    var first = cautious.Decide(fragile);
+    Ok(first.Id == Skill.Capture, "four levels below gets one early mark");
+    cautious.Accepted(fragile, first);
+    var next = cautious.Decide(fragile with { Now = w.Now + 2500, Enemies = [mob with { Marked = true, Hp = 74 }] });
+    Ok(next.Id == Skill.Bite && next.Extras == null, "no repeated high HP marks or burst after protection");
+    var close = At(18, 0) with { Enemies = [mob with { Hp = 18, Reach = false }] };
+    var brief = New(close, Mode.Collect, crab.Bit).Decide(close);
+    Ok(brief.Id == Skill.Capture && brief.Extras == null && Skill.Select(brief, false, 0, id => id != Skill.Capture) == 0,
+        "brief capture reach fluctuation cannot fall back to lethal attack");
+}
 // Small range/LoS fluctuations must not turn each GCD into several new paths.
 {
     var enemy = MobAt(501, 9, free: false) with { Position = new(3.1f, 0, 0) };
@@ -627,10 +740,8 @@ Ok(Skill.Combo(1, Skill.Smash) == Skill.Smash && Skill.Combo(2, Skill.Smash) == 
     run.Accepted(w, run.Decide(w));
     var marked = MobAt(37, free: false) with { Marked = true, Hp = 55, Position = new(9, 0, 0), Melee = false };
     w = w with { Now = w.Now + 1300, Combat = true, Enemies = [marked with { Reach = false }] };
-    var hold = run.Decide(w);
-    Ok(hold.Verb == Verb.Skill && hold.Id == Skill.Capture && hold.Extras == null &&
-        Skill.Select(hold, false, 0, id => id != Skill.Capture) == 0, "capture grace cannot spend a burst");
-    w = w with { Now = w.Now + 1400, Enemies = [marked with { Hp = 9 }] };
+    Ok(run.Decide(w).Verb == Verb.Move, "one early mark then close for basic attacks");
+    w = w with { Now = w.Now + 1400, Enemies = [marked with { Hp = 9, Reach = true }] };
     var refresh = run.Decide(w);
     Ok(refresh.Id == Skill.Capture, "low HP refresh");
     run.Accepted(w, refresh);
@@ -1234,6 +1345,15 @@ foreach (bool accepted in new[] { false, true })
                     {
                         Combat = true,
                         Enemies = [enemy with { Marked = true, Free = false, Aggro = true, Fighting = true, Hp = 5 }]
+                    };
+                }
+                else if (Catalog.Wild.ContainsKey((w.Zone, enemy.NameId)) && enemy.Hp > 20)
+                {
+                    // Two ordinary hits take a fresh target through both damage phases.
+                    w = w with
+                    {
+                        Combat = true,
+                        Enemies = [enemy with { Free = false, Aggro = true, Fighting = true, Hp = enemy.Hp > 40 ? 38u : 15u }]
                     };
                 }
                 else

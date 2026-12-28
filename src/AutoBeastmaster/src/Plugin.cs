@@ -58,6 +58,13 @@ public sealed class Plugin : IDalamudPlugin
         Catalog.Validate();
         Config = pi.GetPluginConfig() as Configuration ?? new();
         Config.Options ??= new();
+        if (Config.Version < 2)
+        {
+            // The old default controlled the last refresh, not the first mark.
+            if (Config.Options.CaptureHp == 15)
+                Config.Options.CaptureHp = Options.DefaultCaptureHp;
+            Config.Version = 2;
+        }
         Config.Options.Normalize();
         Config.Skip ??= [];
         path = new(pi);

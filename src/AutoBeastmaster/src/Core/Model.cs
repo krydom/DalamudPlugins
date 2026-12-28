@@ -28,7 +28,9 @@ public sealed class Options
     public bool Hunts = true;
     public bool SpecialFates = true;
     public bool Overlay = true;
-    public int CaptureHp = 15;
+    public const int DefaultCaptureHp = 20;
+    public const int StopBurstHp = 40;
+    public int CaptureHp = DefaultCaptureHp;
     public int ReserveGil = 3000;
     public int MaxTransfers = 60;
     public int RecoveryHp = 65;
@@ -134,7 +136,4 @@ internal static partial class Skill
         Bite when level >= 12 => Split,
         _ => Smash
     };
-    // The mark belongs to the player. A sent action alone does not imply a pact.
-    public static bool NeedMark(Mob m, int effective, int threshold, double lastMarkedHp)
-        => m.Level <= effective && (!m.Marked || m.Percent > threshold || lastMarkedHp > threshold);
 }
