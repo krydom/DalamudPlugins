@@ -1170,8 +1170,9 @@ Run("unconfirmed landing recovery has a bounded retry count even while the hunt 
         var f = new Fixture(); f.Nav.UsesUnderground = true; f.Nav.LandingResult = accepted; f.Start(); f.ShowCarrot(); f.Tick();
         f.World = f.World with { MovementRestricted = true }; f.Tick();
         for (var i = 0; i < 4; i++) f.Tick(2000);
-        Check(f.Nav.LandingRecoveries == 3 && f.Engine.Phase == HuntPhase.Error && !f.Nav.IsBusy, "never correct every frame or wait forever");
-        Check(f.Game.Uses == 0 && f.Game.Interacts == 0 && f.Game.Returns == 0, "failed landing cannot spend a carrot or abandon it via return");
+        Check(f.Nav.LandingRecoveries == 3 && f.Engine.Phase == HuntPhase.ReturningForCarrot && !f.Nav.IsBusy, "switch to a mounted detour after three failed corrections");
+        f.Tick();
+        Check(f.Game.Uses == 0 && f.Game.Interacts == 0 && f.Game.Returns == 1 && f.Engine.Running, "request a return even if the falling flag persists");
     }
 });
 Run("landing recovery honors combat busy casting missing inventory and manual pause", () =>
@@ -1210,12 +1211,13 @@ Run("landing recovery cannot run far away in ground mode after stop or across a 
     stopped.World = stopped.World with { MovementRestricted = true }; stopped.Tick(); stopped.Engine.Stop(); stopped.Tick(5000);
     Check(stopped.Nav.LandingRecoveries == 0, "stop cancels pending landing recovery");
 });
-Run("missing target during landing recovery stops without moving to stale coordinates", () =>
+Run("missing target during landing recovery cancels correction and defers verification until the ride", () =>
 {
     var f = new Fixture(); f.Nav.UsesUnderground = true; f.Start(); f.ShowCarrot(); f.Tick();
     f.World = f.World with { MovementRestricted = true }; f.Tick();
     f.World = f.World with { Objects = [] }; f.Tick(2000);
-    Check(f.Nav.LandingRecoveries == 0 && f.Engine.Phase == HuntPhase.Error, "a vanished target cannot authorize correction");
+    Check(f.Nav.LandingRecoveries == 0 && f.Engine.Phase == HuntPhase.ReturningForCarrot && f.Game.Uses == 0,
+        "an unloaded target cannot authorize a correction or item use");
 });
 Run("final chest landing recovery still requires normal interaction and disappearance before return", () =>
 {
@@ -1349,13 +1351,13 @@ Run("ordinary landing recovery resumes item use without navigating back to the i
     Check(f.Runtime.Moves == 0 && !f.Runtime.Leased && Vector3.Distance(f.Runtime.Position, target) < 2,
         "do not reacquire tunneling or route back to the bad center when the airborne flag clears mid-step");
 });
-Run("an airborne flag that never clears still stops after three distinct landing positions", () =>
+Run("an airborne flag that never clears starts a mounted detour after three distinct landing positions", () =>
 {
     var f = new UnderFixture(); var target = f.Runtime.Position;
     f.Objects = [new(10, Ids.Carrot, target, true)]; f.Start([new(1, target, 1)]); f.Tick(); f.Tick(); f.Airborne = () => true;
     for (var i = 0; i < 650; i++) f.Tick(17, 1f / 60);
-    Check(f.Engine.Phase == HuntPhase.Error && !f.Nav.IsRecoveringLanding && !f.Runtime.Leased, "bounded retries release all movement");
-    Check(f.Game.Uses == 0 && f.Game.Returns == 0, "position changes never masquerade as confirmed landing");
+    Check(f.Engine.Phase == HuntPhase.ReturningForCarrot && !f.Nav.IsRecoveringLanding && !f.Runtime.Leased, "bounded retries release all movement");
+    Check(f.Game.Uses == 0 && f.Game.Returns == 1 && f.Engine.Running, "falling does not block a return or authorize item use");
 });
 Run("a canceled recovery step cannot leave a stale navigation error after the game lands naturally", () =>
 {
@@ -1450,58 +1452,12 @@ Run("legacy controller stays selected if an expansion is also present", () =>
     context.Define("FFXIVClientStructs.Expansion", "FFXIVClientStructs.Expansion.FFXIV.Client.Game.Control");
     Check(DrControllerBinding.Resolve(omen).Instance.DeclaringType!.Assembly == omen, "keep the controller used by the old movement manager");
 });
-TreasureChecks.RunAll(Run, Check);
 CarrotLandingChecks.RunAll(Run, Check);
 CarrotDetourChecks.RunAll(Run, Check);
 GroundDetourChecks.RunAll(Run, Check);
 CarrotReadinessChecks.RunAll(Run, Check);
-EntryTreasureChecks.RunAll(Run, Check);
-AetheryteApproachChecks.RunAll(Run, Check);
 if (args.Length >= 3)
 {
-    using var moduleProbe = new DrInspectionContext("installed-dr-module-probe", args[1], args[2]);
-    var publishedModules = moduleProbe.LoadFromAssemblyPath(Path.Combine(args[1], "DailyRoutines.ModulesPublic.dll"));
-    // Newer releases no longer expose the original module type name in disk
-    // metadata. Do not report an uninspectable private contract as passed.
-    if (publishedModules.GetType("DailyRoutines.ModulesPublic.Duty.OccultCrescentHelper", false) == null)
-    {
-        const string reason = "North DR private-module metadata contract not verified: installed release does not expose OccultCrescentHelper by its original type name. Runtime north behavior is not tested.";
-        skipped.Add(reason); Console.WriteLine($"NOT VERIFIED {reason}");
-    }
-    else
-    Run("installed DR exposes the north route, teleport and completion inspection contracts", () =>
-    {
-        using var context = new DrInspectionContext("installed-dr-entry", args[1], args[2]);
-        var dr = context.LoadFromAssemblyPath(Path.Combine(args[1], "DailyRoutines.dll"));
-        var pub = context.LoadFromAssemblyPath(Path.Combine(args[1], "DailyRoutines.ModulesPublic.dll"));
-        var omen = context.LoadFromAssemblyPath(Path.Combine(args[1], "OmenTools.dll"));
-        const BindingFlags inst = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        const BindingFlags stat = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy;
-        var manager = dr.GetType("DailyRoutines.Manager.ModuleManager", true)!;
-        Check(manager.GetMethod("Instance", stat, Type.EmptyTypes) != null && manager.GetMethod("GetModuleByName", inst, [typeof(string)]) != null &&
-            manager.GetMethod("IsModuleEnabled", inst, [typeof(string)]) != null, "loaded module lookup");
-        var module = pub.GetType("DailyRoutines.ModulesPublic.Duty.OccultCrescentHelper", true)!;
-        var treasure = module.GetField("treasureModule", inst)!.FieldType;
-        var aetheryte = module.GetField("aetheryteModule", inst)!.FieldType;
-        var config = module.GetField("config", inst)!.FieldType;
-        Check(config.GetField("IsEnabledAutoOpenTreasure", inst)?.FieldType == typeof(bool), "scoped auto-open flag");
-        foreach (var typeAndField in new[] { (treasure, "treasureTaskHelper"), (aetheryte, "moveTaskHelper") })
-            Check(typeAndField.Item1.GetField(typeAndField.Item2, inst)!.FieldType.GetProperty("IsBusy", inst)?.PropertyType == typeof(bool), "helper busy status");
-        Check(treasure.GetMethod("EnqueueAutoTreasureHunt", inst, [typeof(List<Vector3>)]) != null &&
-            treasure.GetMethod("StopAutoTreasureHunt", inst, Type.EmptyTypes) != null, "route start and owned cancellation");
-        Check(typeof(System.Collections.ICollection).IsAssignableFrom(treasure.GetField("queuedGatheringList", inst)!.FieldType) &&
-            typeof(System.Collections.ICollection).IsAssignableFrom(treasure.GetField("currentRoute", inst)!.FieldType), "queue and completion observation");
-        var route = treasure.GetField("Routes", stat)!.FieldType.GetElementType()!;
-        Check(route.GetProperty("Name")?.PropertyType == typeof(string) && route.GetProperty("TerritoryType") != null &&
-            route.GetProperty("Points")?.PropertyType == typeof(List<Vector3>), "localized per-territory routes");
-        var crystal = omen.GetType("OmenTools.Info.Game.CrescentAetheryte", true)!;
-        Check(crystal.GetProperty("MolderingOutskirts", stat) != null && crystal.GetProperty("UnhallowedHamlet", stat) != null &&
-            crystal.GetProperty("DataID")?.PropertyType == typeof(uint) && crystal.GetProperty("Position")?.PropertyType == typeof(Vector3), "crystal identity and arrival positions");
-        Check(aetheryte.GetMethod("TryUseAetheryte", inst, [crystal])?.ReturnType == typeof(bool) &&
-            aetheryte.GetMethod("StopPathfinding", inst, Type.EmptyTypes) != null, "teleport acceptance and cleanup");
-        var movement = omen.GetType("OmenTools.OmenService.MovementManager", true)!;
-        Check(movement.GetMethod("Instance", stat, Type.EmptyTypes) != null && movement.GetProperty("IsManagerBusy", inst)?.PropertyType == typeof(bool), "movement ownership check");
-    });
     Run("installed DR assemblies satisfy the migrated controller and existing movement contracts", () =>
     {
         // Load metadata in a separate test process only. Do not call native
@@ -1518,9 +1474,6 @@ if (args.Length >= 3)
         var moveEnum = packet.GetNestedType("MoveType")!;
         Check(movement.GetMethod("GetInstanceMoveType", [moveEnum])?.ReturnType == moveEnum && Enum.IsDefined(moveEnum, "NormalMove0"), "movement-state encoder remains compatible");
         Check(packet.GetConstructor([typeof(float), typeof(Vector3), moveEnum]) != null && packet.GetMethod("Send", Type.EmptyTypes)?.ReturnType == typeof(void), "instance packet sender remains compatible");
-        var treasurePacket = omen.GetType("OmenTools.Info.Game.Packets.Upstream.TreasureOpenPacket", true)!;
-        Check(treasurePacket.GetConstructor([typeof(ulong)]) != null && treasurePacket.GetMethod("Send", Type.EmptyTypes)?.ReturnType == typeof(void), "installed DR treasure open sender is compatible");
-        Check(omen.GetType("OmenTools.Info.Game.Packets.Upstream.UpstreamOpcode", true)!.GetProperty("TreasureOpenOpcode")?.PropertyType == typeof(int), "treasure opcode remains resolved by DR");
         var filter = packets.GetNestedType("PreSendPacketDelegate")!;
         Check(filter.GetMethod("Invoke")!.GetParameters().Select(p => p.ParameterType).SequenceEqual(
             new[] { typeof(bool).MakeByRefType(), typeof(int), typeof(nint).MakeByRefType(), typeof(bool).MakeByRefType() }), "pre-send callback signature is unchanged");

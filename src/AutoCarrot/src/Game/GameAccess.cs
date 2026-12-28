@@ -89,7 +89,7 @@ internal sealed unsafe class GameAccess : IGameActions
         }
         return (true, count, free);
     }
-    private static bool CanAct() => Services.ClientState.IsLoggedIn && Ids.IsIsland(Services.ClientState.TerritoryType) &&
+    private static bool CanAct() => Services.ClientState.IsLoggedIn && Services.ClientState.TerritoryType == Ids.Territory &&
         Services.Objects.LocalPlayer is { IsDead: false, IsCasting: false } &&
         !Flag(ConditionFlag.InCombat) && !Flag(ConditionFlag.BetweenAreas) && !Flag(ConditionFlag.BetweenAreas51);
 

@@ -9,6 +9,144 @@ internal static class GroundDetourChecks
 
     public static void RunAll(Action<string, Action> run, Action<bool, string> check)
     {
+        run("camp approach leaves room for the crystal and verifies height before interaction", () =>
+        {
+            var source = SouthConduit.Camp.Position;
+            foreach (var direction in new[] { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ })
+            {
+                var approach = AetheryteApproach.Destination(source + direction * 20, source);
+                check(approach == source + direction * 3 && AetheryteApproach.InRange(approach, source), "stop outside the crystal");
+                check(!AetheryteApproach.InRange(approach + Vector3.UnitY * 5, source), "avoid interacting from a different floor");
+            }
+        });
+        run("all 24 ordinary sites use their own nearest unlocked crystal on landing failure and resume the saved patrol", () =>
+        {
+            var points = RouteCatalog.Load();
+            foreach (var point in points.Where(p => p.Id != 15))
+            {
+                var f = new Fixture(); f.Nav.UsesUnderground = true;
+                var carrot = Carrot with { Position = point.Position };
+                f.World = f.World with { Position = point.Position, Objects = [carrot] };
+                f.Start(points); f.Tick(); f.Tick();
+                var cursor = f.Engine.CurrentPoint; var route = f.Engine.PatrolRoute;
+                check(f.Engine.Phase == HuntPhase.PreparingItem && !f.Engine.OnGroundDetour && f.Game.Returns == 0,
+                    $"ordinary point {point.Id} first tries a normal landing");
+                f.World = f.World with { MovementRestricted = true, Moving = true }; f.Tick();
+                for (var i = 0; i < 4; i++) f.Tick(2000);
+                check(f.Nav.LandingRecoveries == 3 && f.Engine.Phase == HuntPhase.ReturningForCarrot &&
+                    !f.Nav.IsBusy && f.Game.Uses == 0 && f.Engine.Skipped == 0, $"point {point.Id} keeps the carrot after failed corrections");
+                ReachMenu(f); f.Tick();
+                var nearest = point.Id switch
+                {
+                    16 or 19 or 20 => 4929,
+                    18 or 23 or 25 => 4928,
+                    2 or 5 or 6 or 12 or 13 or 14 or 17 or 24 => 4947,
+                    _ => 4930
+                };
+                check(f.Game.Returns == 1 && f.Conduits.Selected?.PlaceNameId == nearest && f.Conduits.Selections == 1,
+                    $"point {point.Id} selects the nearest menu destination");
+                PlaceAtDestination(f); f.Tick(); f.Tick();
+                check(f.Game.Mounts == 1 && !f.Ground.IsBusy, "require mount confirmation even with automatic patrol mounting off");
+                f.World = f.World with { Mounted = true }; f.Tick();
+                check(f.Ground.IsBusy && f.Ground.Destination == point.Position && f.Game.Uses == 0, "ride to the actual failed position");
+                // The previous ID is now at point 15. Only a real object at this point may authorize use.
+                var replacement = carrot with { Id = 808, Position = point.Position + Vector3.UnitX * .1f };
+                f.World = f.World with { Position = point.Position, Objects = [Carrot, replacement] }; f.Tick(); f.Tick();
+                check(f.Game.Dismounts == 1 && !f.Ground.IsBusy && f.Game.Uses == 0, "stop and dismount at the reloaded carrot");
+                f.World = f.World with { Mounted = false, Objects = [replacement] }; f.Tick();
+                check(f.Game.Uses == 1 && f.Engine.Phase == HuntPhase.ConfirmingItem, "use only the reloaded target");
+                FinishRabbitChest(f, point.Position);
+                check(f.Engine.Used == 1 && f.Engine.Opened == 1 && f.Game.Interacts == 1 && f.Game.Returns == 1 &&
+                    f.Engine.Phase == HuntPhase.Traveling && !f.Engine.OnGroundDetour && f.Engine.CurrentPoint == cursor &&
+                    ReferenceEquals(route, f.Engine.PatrolRoute), $"point {point.Id} resumes the original patrol after opening");
+            }
+        });
+        run("a fall out of range or a landing timeout also uses the remembered site and skips only a genuinely empty arrival", () =>
+        {
+            foreach (var kind in new[] { "drift", "timeout", "height", "ground" })
+            {
+                var f = new Fixture(); f.Nav.UsesUnderground = kind != "ground";
+                var point = RouteCatalog.Load().Single(p => p.Id == 2);
+                f.World = f.World with { Position = point.Position, Objects = [Carrot with { Position = point.Position }] };
+                f.Start([point]); f.Tick(); f.Tick();
+                f.World = f.World with { MovementRestricted = true };
+                if (kind == "height") f.World = f.World with { Position = point.Position - Vector3.UnitY * 6 };
+                f.Tick();
+                if (kind == "drift") f.World = f.World with { Position = point.Position + Vector3.UnitX * 5 };
+                f.Tick(kind == "timeout" ? 10000 : kind == "ground" ? 8000 : 2000);
+                check(f.Engine.Phase == HuntPhase.ReturningForCarrot && f.Nav.LandingRecoveries == 0, "recover from " + kind);
+                f.Conduits.Available.Remove(4947);
+                ReachMenu(f); f.Tick();
+                check(f.Conduits.Selected?.PlaceNameId == 4929, "locked closest crystal is excluded");
+                PlaceAtDestination(f); f.Tick(); f.World = f.World with { Mounted = true }; f.Tick();
+                check(f.Ground.Destination == point.Position, "navigate to the carrot, never the failed landing position");
+                f.World = f.World with { Position = point.Position, Objects = [Carrot] }; f.Tick(); f.Tick(2000);
+                check(f.Game.Uses == 0 && f.Engine.Skipped == 1 && f.Engine.Phase == HuntPhase.Traveling &&
+                    !f.Engine.OnGroundDetour, "do not spend an item if the target vanished during teleport");
+            }
+        });
+        run("a failed ordinary landing preserves the interrupted carrot and finishes the last chest before the final return", () =>
+        {
+            foreach (var count in new[] { 1, 2 })
+            {
+                var f = new Fixture(count); f.Nav.UsesUnderground = true;
+                var point = RouteCatalog.Load().Single(p => p.Id == 19);
+                var original = Carrot with { Id = 99, Position = point.Position + Vector3.UnitX * 45 };
+                var nearer = Carrot with { Position = point.Position };
+                f.World = f.World with { Position = point.Position, Objects = [original] };
+                f.Start(Route); f.Tick(); f.Tick();
+                var cursor = f.Engine.CurrentPoint;
+                f.World = f.World with { Objects = [original, nearer] }; f.Tick(); f.Tick();
+                f.World = f.World with { MovementRestricted = true }; f.Tick(); f.Tick(10000);
+                ReachMenu(f); f.Tick(); PlaceAtDestination(f); f.Tick();
+                f.World = f.World with { Mounted = true }; f.Tick();
+                f.World = f.World with { Position = point.Position, Objects = [nearer] }; f.Tick(); f.Tick();
+                f.World = f.World with { Mounted = false }; f.Tick();
+                check(f.Game.Uses == 1 && f.Game.Returns == 1 && f.Game.Interacts == 0, "complete just the interrupted detour");
+                FinishRabbitChest(f, point.Position, count - 1);
+                if (count == 1)
+                {
+                    check(f.Engine.Opened == 1 && f.Engine.Phase == HuntPhase.Returning && f.Game.Returns == 1, "last chest comes first");
+                    f.FinishReturn();
+                    check(f.Engine.Phase == HuntPhase.Completed && f.Game.Returns == 2 && f.Conduits.Selections == 1, "no second crystal trip");
+                }
+                else
+                {
+                    f.World = f.World with { Objects = [original] }; f.Tick();
+                    check(f.Engine.Phase == HuntPhase.ApproachingCarrot && !f.Engine.OnGroundDetour &&
+                        f.Nav.Destination == original.Position && f.Engine.CurrentPoint == cursor, "first resume the earlier target, then its route");
+                }
+            }
+        });
+        run("a failed dismount never skips an unused carrot and waiting for return readiness never spends it", () =>
+        {
+            var f = new Fixture(); f.Nav.UsesUnderground = true;
+            f.Start(); f.ShowCarrot(); f.Tick();
+            f.World = f.World with { Mounted = true, MovementRestricted = true, Moving = true };
+            f.Tick(500); f.Tick(20000);
+            check(f.Engine.Phase == HuntPhase.ReturningForCarrot && f.Engine.Skipped == 0, "retain an airborne mounted target");
+            f.Game.DemiReturnReady = false;
+            f.World = f.World with { Mounted = false }; f.Tick(3000);
+            check(f.Engine.Running && f.Game.Returns == 0 && f.Game.Uses == 0, "wait for native readiness");
+            f.Game.DemiReturnReady = true; f.Tick();
+            check(f.Game.Returns == 1 && f.Game.Uses == 0, "persistent falling cannot block an available return");
+        });
+        run("a pending item receipt or rabbit chest is never abandoned for another carrot trip", () =>
+        {
+            foreach (var chest in new[] { false, true })
+            {
+                var f = new Fixture(1); f.Nav.UsesUnderground = true; f.Start(); f.IssueItem();
+                if (chest)
+                {
+                    f.World = f.World with { Carrots = 0, Objects = [Fixture.Chest(20)] };
+                    f.Tick(); f.Tick();
+                }
+                else f.Tick(10000);
+                f.World = f.World with { MovementRestricted = true }; f.Tick(); f.Tick(10000); f.Tick();
+                check(!f.Engine.OnGroundDetour && f.Game.Returns == 0 && f.Game.Uses == 1 &&
+                    f.Conduits.Opens == 0 && f.Ground.Moves == 0, "prevent a duplicate debit or leaving an unopened chest");
+            }
+        });
         run("visiting an empty point 15 does not request return in either patrol mode", () =>
         {
             foreach (var underground in new[] { false, true })
@@ -179,7 +317,7 @@ internal static class GroundDetourChecks
             wrongCamp.World = wrongCamp.World with { BetweenAreas = false, Position = new(300,30,40) }; wrongCamp.Tick();
             check(!wrongCamp.Engine.Running && wrongCamp.Conduits.Opens == 0, "displacement outside the camp is not a successful fallback");
             var zone = AtMenu(); zone.Tick();
-            zone.World = zone.World with { BetweenAreas = true, Territory = Ids.NorthTerritory }; zone.Tick();
+            zone.World = zone.World with { BetweenAreas = true, Territory = 1346 }; zone.Tick();
             check(!zone.Engine.Running && !zone.Ground.IsBusy, "a different island interrupts even an accepted transfer");
             var unexpected = AtDiscovery(); unexpected.World = unexpected.World with { BetweenAreas = true }; unexpected.Tick();
             check(!unexpected.Engine.Running && unexpected.Game.Returns == 0, "unrelated loading cannot be claimed");
@@ -207,6 +345,13 @@ internal static class GroundDetourChecks
         });
     }
 
+    private static void FinishRabbitChest(Fixture f, Vector3 position, int remaining = 1)
+    {
+        f.World = f.World with { Carrots = remaining, Objects = [new(303, Ids.BunnyChest, position, true)] };
+        f.Tick(); f.Tick(); f.Tick(500);
+        f.World = f.World with { Objects = [] }; f.Tick(); f.Tick(1600);
+    }
+
     private static Fixture AtDiscovery(int count = 2, INavigation? groundNavigation = null)
     {
         var f = new Fixture(count, groundNavigation); f.Nav.UsesUnderground = true; f.Options.AutoMount = true;
@@ -218,7 +363,7 @@ internal static class GroundDetourChecks
 
     private static void PlaceAtCamp(Fixture f) => f.World = f.World with { LoggedIn = true, CharacterId = 1, Territory = Ids.Territory,
         Position = SouthConduit.Camp.Position + new Vector3(13,0,0), Objects = [], InventoryReady = true, Carrots = Math.Max(1, f.World.Carrots),
-        FreeSlots = 5, BetweenAreas = false, Mounted = false, Casting = false, CastingActionId = 0 };
+        FreeSlots = 5, BetweenAreas = false, Mounted = false, MovementRestricted = false, Moving = false, Casting = false, CastingActionId = 0 };
 
     private static void ReachMenu(Fixture f)
     {

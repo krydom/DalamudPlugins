@@ -18,6 +18,4 @@ internal sealed class Services
     [PluginService] public static IGameInteropProvider Interop { get; private set; } = null!;
     [PluginService] public static ISigScanner SigScanner { get; private set; } = null!;
     [PluginService] public static IDataManager Data { get; private set; } = null!;
-    [PluginService] public static IAddonLifecycle Addons { get; private set; } = null!;
-    [PluginService] public static IGameGui GameGui { get; private set; } = null!;
 }

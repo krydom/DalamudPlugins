@@ -16,11 +16,11 @@ https://raw.githubusercontent.com/krydom/DalamudPlugins/main/pluginmaster.json
 
 | 插件和使用说明 | 版本 | 中文搜索词 | 打开面板 |
 | --- | --- | --- | --- |
-| [AutoCarrot](src/AutoCarrot) | 1.3.11.0 | 新月岛、胡萝卜、寻宝 | `/autocarrot` |
+| [AutoCarrot](src/AutoCarrot) | 1.3.12.0 | 新月岛、胡萝卜、寻宝 | `/autocarrot` |
 | [AutoMarket](src/AutoMarket) | 1.0.35.0 | 雇员、改价、出售 | `/automarket` |
 | [AutoRetainerCollect](src/AutoRetainerCollect) | 1.0.3.0 | 自动收放、雇员、探险 | `/arcollect` |
 
-- **AutoCarrot** 支持南岛胡萝卜巡查和宝箱检查。跑刀模式依赖 Daily Routines，地面寻路和南岛 15 号点骑乘取宝依赖 vnavmesh。北岛联动还需撒娇罐与 Daily Routines 的「新月岛助手」。
+- **AutoCarrot** 自动巡查南岛胡萝卜并开箱。15 号点固定原地亚返回，其他点落地失败时也会回营传送并骑乘取宝。遁地巡查需要 Daily Routines，地面寻路和骑乘取宝需要 vnavmesh。
 - **AutoMarket** 支持批量改价和上架，可联动 Daily Routines 的「更好的市场布告板」。**默认启用低利润委托出售，符合条件的物品可能卖给系统。** 首次运行前请核对出售规则、价格保护及参与的雇员。
 - **AutoRetainerCollect** 在传唤铃处领取已完成的探险，并再次派遣相同任务。请避免多个插件同时操作雇员界面。
 

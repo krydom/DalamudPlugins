@@ -10,7 +10,6 @@ internal sealed class Configuration : IPluginConfiguration
     public HuntOptions Options { get; set; } = new();
     public HashSet<int> DisabledPoints { get; set; } = [];
     public bool ShowOverlay { get; set; } = true;
-    public bool CheckTreasuresOnEntry { get; set; } = false;
     public void Normalize()
     {
         Options ??= new();

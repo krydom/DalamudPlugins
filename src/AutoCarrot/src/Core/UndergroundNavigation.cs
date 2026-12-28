@@ -140,11 +140,6 @@ internal sealed class UndergroundNavigation(IUndergroundRuntime runtime) : INavi
         destination = null;
         Release(restoreSurface);
     }
-    public void HoldPosition(Vector3 position)
-    {
-        MoveTo(position, position);
-        holding = Error == null;
-    }
     public bool TryGetInteractionDestination(Vector3 target, out Vector3 destination, out string detail)
     {
         destination = target; detail = "";
@@ -273,7 +268,7 @@ internal sealed class PreferredNavigation : INavigation
     {
         current.EndSession();
         current = preferUnderground && underground.IsReady ? underground : ground;
-        Description = current.UsesUnderground ? "DR 遁地跑刀" :
+        Description = current.UsesUnderground ? "DR 遁地巡查" :
             preferUnderground ? $"地面寻路（遁地不可用：{unavailableReason}）" : "vnavmesh 地面寻路";
     }
     public bool IsReady => current.IsReady;
@@ -291,6 +286,5 @@ internal sealed class PreferredNavigation : INavigation
     public void Stop() => current.Stop();
     public void StopForReturn() => current.StopForReturn();
     public void EndSession(bool restoreSurface = true) => current.EndSession(restoreSurface);
-    public void HoldPosition(Vector3 position) => current.HoldPosition(position);
     public bool TryRecoverLanding(Vector3 target, out string detail) => current.TryRecoverLanding(target, out detail);
 }

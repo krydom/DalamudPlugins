@@ -10,7 +10,8 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
     public bool OnGroundDetour { get; private set; }
     // The patrol still owns movement during the in-place return. Only the
     // confirmed arrival at camp hands control to ground navigation.
-    private INavigation Navigation => OnGroundDetour && Phase != HuntPhase.ReturningForCarrot ? groundNavigation : patrolNavigation;
+    public bool UsingGroundNavigation => OnGroundDetour && Phase != HuntPhase.ReturningForCarrot;
+    private INavigation Navigation => UsingGroundNavigation ? groundNavigation : patrolNavigation;
     private bool HoldingForReturn => Phase == HuntPhase.ReturningForCarrot && patrolNavigation.UsesUnderground && patrolNavigation.IsBusy;
     private bool IsReturning => Phase is HuntPhase.Returning or HuntPhase.ReturningForCarrot;
     private bool ReturnRequested => IsReturning && (OnGroundDetour ? returnIssued : returnAttempts > 0);
@@ -157,8 +158,9 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
         {
             if (!autoPaused) { Navigation.EndSession(); log(pauseReason); }
             autoPaused = true; Status = pauseReason;
-            if (!s.InCombat && s.InventoryReady && !s.Busy && !s.Casting && !s.Mounted && (s.MovementRestricted || Navigation.IsRecoveringLanding) &&
-                Navigation.UsesUnderground && Phase is (HuntPhase.ApproachingCarrot or HuntPhase.PreparingItem or HuntPhase.ApproachingChest or HuntPhase.OpeningChest))
+            if (!s.InCombat && s.InventoryReady && !s.Busy && !s.Casting && (s.MovementRestricted || Navigation.IsRecoveringLanding) &&
+                (CanRetryCarrotByMount || (!s.Mounted && Navigation.UsesUnderground &&
+                    Phase is (HuntPhase.ApproachingCarrot or HuntPhase.PreparingItem or HuntPhase.ApproachingChest or HuntPhase.OpeningChest))))
                 RecoverLanding(s, wall);
             else ResetLandingRecovery();
             return;
@@ -201,7 +203,7 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
                 ApproachCampConduit(s);
                 break;
             case HuntPhase.RidingToCarrot:
-                RideToReportedCarrot(s);
+                RideToCarrot(s);
                 break;
             case HuntPhase.Traveling:
                 TravelRoute(s);
@@ -359,7 +361,12 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
         if (s.FreeSlots == 0) { Fail("背包已满，停止使用道具"); return; }
         if (Vector3.Distance(s.Position, targetPosition) > 2.5f)
         { SetPhase(HuntPhase.ApproachingCarrot, "重新靠近胡萝卜"); ResetTravel(s); return; }
-        if (now - phaseSince > 20000) { SkipCarrot(s, "准备道具超时"); return; }
+        if (now - phaseSince > 20000)
+        {
+            if (s.MovementRestricted && CanRetryCarrotByMount) LandingFailed(s, "下坐骑后仍未能落地");
+            else SkipCarrot(s, "准备道具超时");
+            return;
+        }
         var settled = WaitForGroundedItem(s);
         if (!ReadyOnFoot(s) || !settled) return;
         if (!game.IsCarrotReady(out var reason))
@@ -477,20 +484,51 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
 
     private void ResetLandingRecovery()
     { landingWaitSince = -1; landingAttempts = 0; nextLandingRecovery = 0; Navigation.CancelLandingRecovery(); }
+
+    // A pending item or rabbit chest must be resolved in place. Never leave it
+    // behind or issue a second item after teleporting.
+    private bool CanRetryCarrotByMount => !OnGroundDetour && !returningToRememberedCarrot && useAttempts == 0 &&
+        Phase is (HuntPhase.ApproachingCarrot or HuntPhase.PreparingItem);
+
+    private void LandingFailed(WorldSnapshot s, string reason)
+    {
+        var detail = $"{reason}，位置 {s.Position}，目标 {targetPosition}，已尝试落地 {landingAttempts} 次";
+        if (!CanRetryCarrotByMount) { Fail($"{detail}，已停在原地"); return; }
+        ResetLandingRecovery();
+        if (s.Carrots == 0) { BeginReturn(s); return; }
+        log($"{detail}，改为亚返回后骑乘取宝");
+        BeginReturn(s, forCarrot: true);
+    }
+
     private void RecoverLanding(WorldSnapshot s, long wall)
     {
         var opening = Phase is HuntPhase.ApproachingChest or HuntPhase.OpeningChest;
         var target = s.Objects.FirstOrDefault(o => o.Id == (opening ? chestId : carrotId) && o.BaseId == (opening ? Ids.BunnyChest : Ids.Carrot));
-        if (target == null || !(landingWaitSince >= 0 ? LandingRecovery.IsWithinRecoveryArea(s.Position, target.Position) :
-                LandingRecovery.IsNearTarget(s.Position, target.Position)))
+        if (landingWaitSince < 0)
         {
-            if (landingWaitSince >= 0)
-                Fail($"未能落地且已离开目标附近，已停止；位置 {s.Position}，目标 {targetPosition}");
+            // A fall may already have carried the player below the target's
+            // floor on the first frame. Never move locally without support.
+            if (!LandingRecovery.IsNearTarget(s.Position, targetPosition) &&
+                !(CanRetryCarrotByMount && (Phase == HuntPhase.PreparingItem ||
+                    UndergroundMotion.HorizontalDistance(s.Position, targetPosition) <= 2))) return;
+            if (target == null && !CanRetryCarrotByMount) return;
+            landingWaitSince = wall;
+            nextLandingRecovery = wall + 2000;
+        }
+        if (target == null || !LandingRecovery.IsWithinRecoveryArea(s.Position, target.Position))
+        {
+            Navigation.CancelLandingRecovery();
+            if (landingAttempts > 0 || wall - landingWaitSince >= 2000)
+                LandingFailed(s, target == null ? "落地期间目标暂不可见" : "持续坠落，已离开可校正范围");
             return;
         }
-        if (landingWaitSince < 0) { landingWaitSince = wall; nextLandingRecovery = wall + 2000; }
         if (wall - landingWaitSince >= 10000)
-        { Fail($"附近落地恢复超时，已停止；位置 {s.Position}，目标 {target.Position}"); return; }
+        { LandingFailed(s, "附近落地恢复超时"); return; }
+        if (!Navigation.UsesUnderground || s.Mounted)
+        {
+            if (wall - landingWaitSince >= 8000) LandingFailed(s, "目标附近持续无法落地");
+            return;
+        }
         if (Navigation.IsRecoveringLanding)
         {
             Navigation.Update();
@@ -501,7 +539,7 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
         // the airborne flag. Ordinary landing never incurs an added delay.
         if (wall < nextLandingRecovery) return;
         if (landingAttempts >= 3)
-        { Fail($"目标附近持续无法落地，已停止；位置 {s.Position}，目标 {target.Position}，落地恢复 {landingAttempts} 次"); return; }
+        { LandingFailed(s, "目标附近持续无法落地"); return; }
         landingAttempts++;
         var issued = Navigation.TryRecoverLanding(target.Position, out var detail);
         nextLandingRecovery = wall + 2000;
@@ -702,7 +740,13 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
         returnAttempts = 0;
         returnIssued = returnCastSeen = returnLoadingSeen = false;
         meshWaitSince = -1;
-        if (forCarrot) SetPhase(HuntPhase.ReturningForCarrot, $"发现 15 号点胡萝卜，准备原地亚返回调查队营地，当前位置 {s.Position}");
+        if (forCarrot)
+        {
+            var point = route.FirstOrDefault(p => Vector3.DistanceSquared(p.Position, targetPosition) <= 4);
+            detourLabel = LandingRecovery.NeedsAlternateSurface(targetPosition) ? "15 号点" :
+                point != null ? $"{point.Id} 号点" : "胡萝卜目标点";
+            SetPhase(HuntPhase.ReturningForCarrot, $"{detourLabel}准备原地亚返回调查队营地，当前位置 {s.Position}，目标 {targetPosition}");
+        }
         else SetPhase(HuntPhase.Returning, "好运胡萝卜已归零，准备亚返回");
         nextAction = forCarrot ? now : now + 350;
         if (forCarrot) nextDismount = now;
@@ -717,7 +761,7 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
         if (HoldingForReturn && (s.BetweenAreas || displaced))
         {
             Navigation.EndSession(restoreSurface: false);
-            if (!observed) { Fail("15 号点原地返回时位置突变，未确认亚返回，已释放移动控制"); return; }
+            if (!observed) { Fail($"{detourLabel}原地返回时位置突变，未确认亚返回，已释放移动控制"); return; }
         }
         if (observed && !s.BetweenAreas && !s.Casting && displaced)
         {
@@ -725,7 +769,7 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
             else Complete();
             return;
         }
-        var purpose = OnGroundDetour ? "15 号点绕行" : "好运胡萝卜已归零";
+        var purpose = OnGroundDetour ? $"{detourLabel}绕行" : "好运胡萝卜已归零";
         if (now - phaseSince > 120000)
         { Fail($"{purpose}，但亚返回 120 秒内未完成，请手动检查"); return; }
         if (s.BetweenAreas || (OnGroundDetour && returnLoadingSeen)) { Status = "亚返回正在传送，等待加载完成"; return; }
@@ -750,7 +794,8 @@ internal sealed partial class HuntEngine(IGameActions game, INavigation patrolNa
             }
             return;
         }
-        // At point 15 let the game's action readiness gate the in-place cast.
+        // A failed landing can leave the jump flag set. Let the game decide
+        // when the in-place return action is usable.
         if (!OnGroundDetour && (s.Moving || s.MovementRestricted)) { Status = "等待落地、站稳后亚返回"; return; }
         if (now < nextAction) return;
         if (returnAttempts >= 3)

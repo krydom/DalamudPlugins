@@ -11,9 +11,6 @@ AutoCarrot 的巡查状态机、中文界面、导航生命周期和回归检查
 - 技术参考：`BOCCHI.Treasure/Services/CarrotHunterService.cs`、`CarrotTracker.cs`、`BOCCHI.Common/Data/OccultObjectType.cs`、`BOCCHI.Common/Services/InventoryItemAssist.cs`、`BOCCHI.Treasure/ChainRecipes/OpenTreasureCofferChain.cs`。
 - 许可：AGPL-3.0，原始许可证保存在 `LICENSES/BOCCHI-AGPL-3.0.txt`。仓库 LICENSE 为通用许可文本；原作者署名在此保留。
 
-- 1.2.0 新增复制 `BOCCHI.Treasure/Data/SouthHorn/treasure_locations.json`，固定版本 `5f3d33a5d72cb5dee373d10dcc3a74f600fdac74`，原文保存在 `Data/south-horn.treasures.json`；8 个银箱点、60 个铜箱点，来源 `layout`。与先前版本 `400de1ca05a327f016978168560d511e74ff5eed` 数据一致。
-- 1.2.0 参考该项目 `TreasureHuntFillGate.cs` 的银 8／铜 30 上限，`TreasureTracker.cs` 的日志 10965／10966 与参数顺序、`TreasureCoffer.cs` 的模型 1596／1597 与开启标志、`PhantomActions.cs` 的自由人技能表读取。中文屏幕提示模板另从本机国服数据以 `ToMacroString()` 读取，保留 `<num(lnum1)>` 和 `<num(lnum2)>`。状态机、回执窗口和 TSP 路线由本项目实现。
-
 ## Daily Routines
 
 - 作者 / 项目：Dalamud-DailyRoutines contributors。
@@ -24,8 +21,6 @@ AutoCarrot 的巡查状态机、中文界面、导航生命周期和回归检查
 - 1.1.8 参考同一版本 `OccultCrescentHelper.cs` 的亚返回动作 ID `41343`，以及 `MoveToNextTreasurePoint` 的动作可用性检查和返回后水平位置转移判定；本插件使用游戏原生动作接口，最后开箱后释放控制，再等待读条/加载与实际转移确认。
 - 1.1.9 在 2026-10-16 核对本机 DR `2.2.3.4` 与公开 `OccultCrescentHelper.Treasure.cs`：`PlayerController` 迁移至 `FFXIVClientStructs.Expansion.FFXIV.Client.Game.Control`；碰撞签名、骑乘 24 / 步行 12 和游戏帧时间计步规则未变。更新仅适配类型所在的程序集。
 - 许可：AGPL-3.0，原始许可证保存在 `LICENSES/DailyRoutines-AGPL-3.0.txt`。
-
-- 1.2.0 于 2026-10-18 核对公开 `aa5832c9a78142bf48ef78913e9cbf9746bab96f` 的南岛内外环、`HandleAutoOpenTreasures`、`InteractWithTreasure` 及 `PhantomJobSwitchCommand.cs`：新银铜箱流程采用地下骑乘开箱、`EventObjectManager` 活动对象与 `TreasureOpenPacket`，自由人切换调用游戏的 `AgentMKDSupportJobList.ChangeSupportJob(0)`。移动沿用本插件原有的 DR 桥接。
 
 ## OmenTools
 
@@ -41,8 +36,6 @@ AutoCarrot 的巡查状态机、中文界面、导航生命周期和回归检查
 - 1.1.11 于 2026-10-17 核对本机 DR `2.2.4.0/OmenTools.dll` 的 `TPPlayerAddress`、`Dismount`、`TPGround`、`ExecuteTPSmoothPosition` IL 和公开 [MovementManager.cs](https://github.com/AtmoOmen/OmenTools/blob/main/OmenService/Implementations/Managers/Movement/MovementManager.cs)：`TPPlayerAddress` 仅改变位置，返回值不代表游戏已确认落地；`MoveState` 的 3→1 处理是禁止自动前进，并不是清除跳跃条件。附近落地恢复由本插件控制，不冒充 DR 的落地完成回执。
 - 1.1.11 核对 [RaycastHelper.cs](https://github.com/AtmoOmen/OmenTools/blob/main/Interop/Game/Helpers/RaycastHelper.cs) 与本机同名接口，使用 `TryGetGroundHit` 从附近上方向下检查地面，使用 `HasLineOfSight` 检查站立空间和短段通路。保留命中法线用于坡度检查；法线缺失时使用周围地面采样验证支撑，不影响原有地下移动或停止时的可选垂直恢复。候选落脚点、重试去重和正常碰撞下的有限步进是本插件的实现；不直接改写游戏跳跃条件或未核实的物理状态字段。
 - MIT 许可证保存在 `LICENSES/OmenTools-MIT.txt`。OmenTools 程序集不随包分发；由用户已启用的 DR 提供。
-
-- 1.2.0 核对本机 DR `2.2.4.1/OmenTools.dll` 的 `TreasureOpenPacket(ulong)`、`Send()`、`UpstreamOpcode.TreasureOpenOpcode`，并参考公开 `5e8859b5655b7ced3d4c0014944fc82ae811d153` 对应封包定义；运行时只调用 DR 已加载的封包构造与发送。开箱前按原有帧速移动到箱子 X/Z，前后位置同步均使用当前位置，不附加水平瞬移。银铜箱开箱与亚返回等待使用同帧预算约束下的保持位置功能。
 
 ## vnavmesh 与本机运行接口
 

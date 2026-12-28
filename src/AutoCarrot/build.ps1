@@ -51,11 +51,11 @@ try {
             }
         } finally { $archive.Dispose() }
     }
-    Write-Package $sourcePackage @("src", "Data", "tools/optimize-route.py", "tools/optimize-treasure-route.py", "tools/route-requirements.txt", "tests/Program.cs", "tests/TreasureChecks.cs", "tests/CarrotLandingChecks.cs", "tests/CarrotDetourChecks.cs", "tests/GroundDetourChecks.cs", "tests/CarrotReadinessChecks.cs", "tests/EntryTreasureChecks.cs", "tests/AetheryteApproachChecks.cs", "tests/AutoCarrot.Checks.csproj", "AutoCarrot.csproj", "AutoCarrot.json", "build.ps1", "README.md", "NOTICE.md", "LICENSE", "LICENSES")
+    Write-Package $sourcePackage @("src", "Data", "tools/optimize-route.py", "tools/route-requirements.txt", "tests/Program.cs", "tests/CarrotLandingChecks.cs", "tests/CarrotDetourChecks.cs", "tests/GroundDetourChecks.cs", "tests/CarrotReadinessChecks.cs", "tests/AutoCarrot.Checks.csproj", "AutoCarrot.csproj", "AutoCarrot.json", "build.ps1", "README.md", "NOTICE.md", "LICENSE", "LICENSES")
     $package = "AutoCarrot-$version.zip"
     Write-Package $package @("AutoCarrot.dll", "AutoCarrot.pdb", "AutoCarrot.deps.json", "AutoCarrot.json", "README.md", "NOTICE.md", "LICENSE", "LICENSES", "verification.json", $sourcePackage)
     $hashes = [ordered]@{}
-    foreach ($file in @("AutoCarrot.dll", "AutoCarrot.json", "Data/south-horn.carrots.json", "Data/south-horn.route.json", "Data/south-horn.treasures.json", "Data/south-horn.treasure-route.json", $package, $sourcePackage)) {
+    foreach ($file in @("AutoCarrot.dll", "AutoCarrot.json", "Data/south-horn.carrots.json", "Data/south-horn.route.json", $package, $sourcePackage)) {
         $hashes[$file] = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     $checks = Get-Content "verification.json" -Raw | ConvertFrom-Json

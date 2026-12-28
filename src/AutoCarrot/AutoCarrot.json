@@ -2,11 +2,11 @@
   "Author": "AutoCarrot contributors",
   "Name": "AutoCarrot · 新月岛寻宝",
   "InternalName": "AutoCarrot",
-  "AssemblyVersion": "1.3.11.0",
+  "AssemblyVersion": "1.3.12.0",
   "DalamudApiLevel": 15,
   "ApplicableVersion": "any",
-  "Punchline": "巡查好运胡萝卜点位，检查新月岛宝箱数量。",
-  "Description": "输入 /autocarrot 打开面板。支持南岛胡萝卜巡查、银铜箱满箱检查和北岛联动。跑刀模式需要 Daily Routines，地面寻路和南岛 15 号点骑乘取宝需要 vnavmesh。北岛联动需另行启用撒娇罐和 DR 的「新月岛助手」。",
+  "Punchline": "巡查南岛胡萝卜，自动使用道具并开箱。",
+  "Description": "输入 /autocarrot 打开面板。沿南岛 25 点路线巡查，使用好运胡萝卜，开完最后一箱后亚返回。15 号点固定原地亚返回，其他点落地失败后也会回营，传送到最近的可用魔路并骑乘取宝。遁地巡查需要 Daily Routines，地面寻路及骑乘取宝需要 vnavmesh。",
   "Tags": [
     "krydom",
     "occult",
@@ -17,7 +17,7 @@
   ],
   "LoadRequiredState": 0,
   "CanUnloadAsync": false,
-  "Changelog": "南岛 15 号点发现胡萝卜后原地施放亚返回，回营后经魔路传送并骑乘取宝。",
+  "Changelog": "仅保留南岛自动胡萝卜，移除银铜箱跑刀、入岛满箱检查及北岛跑刀联动。15 号点仍固定原地亚返回，其他点落地恢复失败时也会亚返回，传送到最近的可用水晶，骑乘取宝后继续原路线。",
   "RepoUrl": "https://github.com/krydom/DalamudPlugins/tree/main/src/AutoCarrot",
   "AcceptsFeedback": false
 }

@@ -8,8 +8,6 @@ internal sealed class MainWindow(Plugin plugin)
 {
     public bool IsOpen;
     private HuntEngine Engine => plugin.Engine;
-    private string TreasureSurvey => plugin.Treasures.Survey?.ToString() ??
-        (plugin.Treasures.Phase is TreasurePhase.Preparing or TreasurePhase.Surveying ? "等待本次结果" : "未检查数量");
     public void Draw()
     {
         if (!IsOpen)
@@ -19,21 +17,16 @@ internal sealed class MainWindow(Plugin plugin)
         }
         ImGui.SetNextWindowSize(new(680, 540), ImGuiCond.FirstUseEver);
         if (!ImGui.Begin("AutoCarrot · 新月岛寻宝###AutoCarrot", ref IsOpen)) { ImGui.End(); return; }
-        ImGui.TextDisabled("v1.3.11 · 南岛寻宝 / 北岛联动");
+        ImGui.TextDisabled("v1.3.12 · 南岛自动胡萝卜");
         ImGui.TextColored(plugin.Running ? new(1, .8f, .3f, 1) : new Vector4(.5f, 1, .7f, 1), plugin.Status);
         var s = plugin.Snapshot;
-        if (plugin.ShowingTreasures)
-            ImGui.TextUnformatted($"探宝：{TreasureSurvey}    已开：银 {plugin.Treasures.OpenedSilver} / 铜 {plugin.Treasures.OpenedBronze}");
-        else ImGui.TextUnformatted($"好运胡萝卜：{(s.InventoryReady ? s.Carrots.ToString() : "未加载")}    已使用：{Engine.Used}    已开箱：{Engine.Opened}    已巡查：{Engine.Rounds} 轮");
+        ImGui.TextUnformatted($"好运胡萝卜：{(s.InventoryReady ? s.Carrots.ToString() : "未加载")}    已使用：{Engine.Used}    已开箱：{Engine.Opened}    已巡查：{Engine.Rounds} 轮");
         ImGui.TextWrapped($"移动：{plugin.MovementDescription}");
-        if (plugin.ShowingTreasures)
-            ImGui.TextUnformatted($"已巡查：{plugin.Treasures.RouteIndex}/{plugin.Treasures.Route.Count} 个点    开箱未确认：{plugin.Treasures.Skipped}");
-        else ImGui.TextUnformatted($"接口：{(plugin.NavReady ? "就绪" : "待就绪")}    点位：{Math.Min(Engine.RouteIndex + 1, Engine.RouteCount)}/{Engine.RouteCount}    异常跳过：{Engine.Skipped}");
+        ImGui.TextUnformatted($"接口：{(plugin.NavReady ? "就绪" : "待就绪")}    点位：{Math.Min(Engine.RouteIndex + 1, Engine.RouteCount)}/{Engine.RouteCount}    异常跳过：{Engine.Skipped}");
         Controls();
         ImGui.Separator();
         if (ImGui.BeginTabBar("CarrotTabs"))
         {
-            if (ImGui.BeginTabItem("银铜箱跑刀")) { Treasures(); ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("设置")) { Settings(); ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("巡查路线")) { Route(); ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("运行记录"))
@@ -50,38 +43,13 @@ internal sealed class MainWindow(Plugin plugin)
     private void Controls()
     {
         ImGui.BeginDisabled(plugin.Running);
-        if (ImGui.Button("开始南岛跑刀")) plugin.StartTreasures(TreasureStartMode.DirectPatrol);
-        ImGui.SameLine();
-        if (ImGui.Button("开始：用完背包胡萝卜")) plugin.Start();
+        if (ImGui.Button("开始自动找胡萝卜")) plugin.Start();
         ImGui.EndDisabled(); ImGui.SameLine();
         ImGui.BeginDisabled(!plugin.Running);
-        ImGui.BeginDisabled(plugin.EntryRunning);
         if (ImGui.Button(plugin.Paused ? "继续" : "暂停")) plugin.SetPaused(!plugin.Paused);
-        ImGui.EndDisabled();
         ImGui.SameLine();
         if (ImGui.Button("停止")) plugin.Stop();
         ImGui.EndDisabled();
-    }
-    private void Treasures()
-    {
-        var engine = plugin.Treasures;
-        ImGui.TextWrapped(engine.Status);
-        ImGui.TextWrapped("点击面板上方「开始南岛跑刀」即可直接出发，无需切换自由人或检查满箱；按设置自动上坐骑，沿南岛路线巡查开箱，完成后亚返回。");
-        ImGui.TextWrapped("启用入场检查后，每次进入南征之章会自动下坐骑、切换自由人并使用探宝技能。读到数量后先切回辅助武士，确认成功再继续。银箱达到 8 个或铜箱达到 30 个，就开始 DR 遁地跑刀。");
-        var enabled = plugin.Config.CheckTreasuresOnEntry;
-        if (ImGui.Checkbox("每次进南岛自动检查宝箱", ref enabled))
-        { plugin.Config.CheckTreasuresOnEntry = enabled; plugin.Save(); }
-        ImGui.BeginDisabled(plugin.Running);
-        if (ImGui.Button("现在检查，满箱后跑刀")) plugin.StartTreasures();
-        ImGui.EndDisabled();
-        ImGui.TextUnformatted($"本次探宝：{TreasureSurvey}");
-        ImGui.TextUnformatted($"已确认开启：银 {engine.OpenedSilver} / 铜 {engine.OpenedBronze}；未确认：{engine.Skipped}");
-        ImGui.TextUnformatted($"已巡查：{engine.RouteIndex}/{engine.Route.Count} 个点");
-        ImGui.Spacing();
-        ImGui.TextWrapped($"南岛共 68 个候选点（8 个银箱点、60 个铜箱点）。完整 TSP 闭合路线约 {TreasureRoute.CycleLength(plugin.TreasurePoints):F0} 米；按当前位置选择接入位置和方向，巡查一遍后亚返回。");
-        ImGui.TextWrapped("空点直接前往下一点；骑乘在地下开箱。满箱检查需解锁自由人的探宝技能和辅助武士；两类都未满也会切回辅助武士。开启撒娇罐时同步启用检查；北岛检查后同样先切回辅助武士，满箱则传送腐坏的街道前跑 DR 外环，再传送妖火渔村跑内环，完成后恢复撒娇罐。联动期间可以停止。");
-        ImGui.TextWrapped("已在岛内加载插件时可手动开始；热重载不会自动重复跑刀。胡萝卜与银铜箱任务同时只运行一个。");
-        ImGui.TextDisabled("命令：/autocarrot treasure");
     }
     private void Settings()
     {
@@ -90,8 +58,8 @@ internal sealed class MainWindow(Plugin plugin)
         ImGui.BeginDisabled(plugin.Running);
         var o = plugin.Config.Options;
         var underground = o.PreferUnderground;
-        if (ImGui.Checkbox("优先使用 DR 遁地跑刀", ref underground)) { o.PreferUnderground = underground; plugin.Save(); }
-        ImGui.TextWrapped("地下巡查需启用 Daily Routines，接口不可用时使用 vnavmesh 地面寻路。发现 15 号点的胡萝卜时，原地施放亚返回，经营地魔路传送到最近的可用站点，再上坐骑用 vnavmesh 跑到胡萝卜旁。");
+        if (ImGui.Checkbox("优先使用 DR 遁地巡查", ref underground)) { o.PreferUnderground = underground; plugin.Save(); }
+        ImGui.TextWrapped("遁地巡查需启用 Daily Routines，接口不可用时改用 vnavmesh 地面寻路。发现 15 号点的胡萝卜时直接原地亚返回，其他点落地恢复失败后也会亚返回。回营后传送到离目标最近的可用魔路，再用 vnavmesh 骑乘前往，开箱后继续原巡查。");
         ImGui.TextWrapped("遁地速度与 DR 一致：骑乘 24、步行 12；卡顿后不补移。");
         var mount = o.AutoMount;
         if (ImGui.Checkbox("长距离移动自动上坐骑", ref mount)) { o.AutoMount = mount; plugin.Save(); }
@@ -159,14 +127,10 @@ internal sealed class MainWindow(Plugin plugin)
         if (ImGui.Begin("AutoCarrot 寻宝", ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.TextWrapped(plugin.Status);
-            ImGui.TextUnformatted(plugin.Treasures.Running
-                ? $"银 {plugin.Treasures.OpenedSilver} / 铜 {plugin.Treasures.OpenedBronze} · 巡查 {plugin.Treasures.RouteIndex}/{plugin.Treasures.Route.Count}"
-                : $"剩余 {plugin.Snapshot.Carrots} 根 · 已开 {Engine.Opened} 箱");
+            ImGui.TextUnformatted($"剩余 {plugin.Snapshot.Carrots} 根 · 已开 {Engine.Opened} 箱");
             if (ImGui.Button("打开面板")) IsOpen = true;
             ImGui.SameLine();
-            ImGui.BeginDisabled(plugin.EntryRunning);
             if (ImGui.Button(plugin.Paused ? "继续" : "暂停")) plugin.SetPaused(!plugin.Paused);
-            ImGui.EndDisabled();
             ImGui.SameLine();
             if (ImGui.Button("停止")) plugin.Stop();
         }

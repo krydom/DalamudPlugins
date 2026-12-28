@@ -29,13 +29,11 @@ internal sealed unsafe class DailyRoutinesMovement : IUndergroundRuntime, IDispo
     private FieldInfo? rayHitNormal;
     private object? raycastOptions;
     private ConstructorInfo? packetConstructor;
-    private ConstructorInfo? treasurePacketConstructor;
-    private MethodInfo? sendTreasure;
     private PropertyInfo? managerBusy;
     private Delegate? packetFilter;
     private Type? filterType;
     private object? normalMove;
-    private int positionOpcode, treasureOpcode, lockOffset, stateOffset;
+    private int positionOpcode, lockOffset, stateOffset;
     private nint controller;
     private byte originalInputLock;
     private ulong character;
@@ -45,7 +43,6 @@ internal sealed unsafe class DailyRoutinesMovement : IUndergroundRuntime, IDispo
     public string UnavailableReason { get; private set; } = "Daily Routines 尚未初始化";
     private static bool DrLoaded => Services.PluginInterface.InstalledPlugins.Any(p => p.InternalName == "DailyRoutines" && p.IsLoaded);
     public bool Ready => prepared && !disposed && DrLoaded;
-    public bool TreasureReady => Ready && treasurePacketConstructor != null && sendTreasure != null && treasureOpcode is > 0 and <= ushort.MaxValue;
     public bool Available
     {
         get
@@ -204,18 +201,12 @@ internal sealed unsafe class DailyRoutinesMovement : IUndergroundRuntime, IDispo
         }
         packetConstructor = packetType.GetConstructor([typeof(float), typeof(Vector3), moveEnum]) ?? throw new MissingMethodException("PositionUpdateInstancePacket constructor");
         send = packetType.GetMethod("Send", Type.EmptyTypes) ?? throw new MissingMethodException("Send");
-        // Optional for carrot hunts; the silver/bronze engine requires this
-        // contract explicitly before using DR's native treasure packet sender.
-        var treasureType = assembly.GetType("OmenTools.Info.Game.Packets.Upstream.TreasureOpenPacket");
-        treasurePacketConstructor = treasureType?.GetConstructor([typeof(ulong)]);
-        sendTreasure = treasureType?.GetMethod("Send", Type.EmptyTypes);
         filterType = managerType.GetNestedType("PreSendPacketDelegate") ?? throw new MissingMemberException("PreSendPacketDelegate");
         register = managerType.GetMethod("RegPreSendPacket", [filterType, filterType.MakeArrayType()]) ?? throw new MissingMethodException("RegPreSendPacket");
         unregister = managerType.GetMethod("Unreg", [filterType.MakeArrayType()]) ?? throw new MissingMethodException("Unreg");
         packetFilter = Delegate.CreateDelegate(filterType, this, GetType().GetMethod(nameof(FilterPacket), BindingFlags.NonPublic | BindingFlags.Instance)!);
         var opcodeType = RequiredType(assembly, "OmenTools.Info.Game.Packets.Upstream.UpstreamOpcode");
         positionOpcode = (int)(opcodeType.GetProperty("PositionUpdateInstanceOpcode")?.GetValue(null) ?? 0);
-        treasureOpcode = (int)(opcodeType.GetProperty("TreasureOpenOpcode")?.GetValue(null) ?? 0);
         if (positionOpcode is <= 0 or > ushort.MaxValue) throw new InvalidOperationException("DR 尚未解析副本位置更新操作码");
         controllerInstance = controllerBinding.Instance;
         lockOffset = controllerBinding.InputLockOffset;
@@ -372,23 +363,6 @@ internal sealed unsafe class DailyRoutinesMovement : IUndergroundRuntime, IDispo
         var moveType = getMoveType!.Invoke(movement, [normalMove]);
         var packet = packetConstructor!.Invoke([rotation, position, moveType]);
         send!.Invoke(packet, null);
-    }
-    public bool OpenTreasure(uint entityId, Vector3 chestPosition)
-    {
-        if (!leased || !TreasureReady || !SameCharacter || !Available ||
-            treasurePacketConstructor == null || sendTreasure == null ||
-            Services.Objects.LocalPlayer is not { IsDead: false, IsCasting: false } ||
-            Services.Condition[ConditionFlag.InCombat]) return false;
-        var origin = Position;
-        if (Math.Abs(origin.Y - UndergroundMotion.Depth) > .1f ||
-            UndergroundMotion.HorizontalDistance(origin, chestPosition) > .001f) return false;
-        // DR sends a position / open / position sequence. We already moved all
-        // the way to the coffer's X/Z at the normal frame speed: both position
-        // packets use the current position, adding no horizontal teleport.
-        SyncPosition(origin);
-        try { sendTreasure.Invoke(treasurePacketConstructor.Invoke([(ulong)entityId]), null); }
-        finally { SyncPosition(origin); }
-        return true;
     }
     private void FilterPacket(ref bool prevented, int opcode, ref nint packet, ref bool prioritize)
     {

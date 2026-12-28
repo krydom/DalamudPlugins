@@ -8,34 +8,27 @@ using Dalamud.Plugin.Ipc;
 
 namespace AutoCarrot;
 
-public sealed class Plugin : IDalamudPlugin, IEntryTreasureActions
+public sealed class Plugin : IDalamudPlugin
 {
     internal Configuration Config { get; }
     internal IReadOnlyList<Waypoint> Points { get; }
     internal HuntEngine Engine { get; }
-    internal TreasureEngine Treasures { get; }
-    internal IReadOnlyList<TreasurePoint> TreasurePoints { get; }
-    internal bool Running => Engine.Running || Treasures.Running || entry.Busy;
-    internal bool EntryRunning => entry.Busy;
-    internal bool Paused => Treasures.Running ? Treasures.Paused : Engine.Paused;
-    internal bool ShowingTreasures { get; private set; }
-    internal string Status => entry.Busy || entry.Phase == EntryPhase.Failed ? entry.Status : ShowingTreasures ? Treasures.Status : Engine.Status;
+    internal bool Running => Engine.Running;
+    internal bool Paused => Engine.Paused;
+    internal string Status => Engine.Status;
     internal WorldSnapshot Snapshot { get; private set; } = new();
-    internal bool NavReady => Engine.OnGroundDetour ? groundNavigation.IsReady : navigation.IsReady;
-    internal string MovementDescription => Engine.OnGroundDetour ? "15 号点 · 魔路传送后 vnavmesh 骑乘" : navigation.Description;
+    internal bool NavReady => Engine.UsingGroundNavigation ? groundNavigation.IsReady : navigation.IsReady;
+    internal string MovementDescription => Engine.UsingGroundNavigation ? "魔路传送后 vnavmesh 骑乘取宝" : navigation.Description;
     internal List<string> History { get; } = [];
     private readonly GameAccess game = new();
     private readonly NavigationController groundNavigation;
     private readonly UndergroundNavigation underground;
     private readonly DailyRoutinesMovement movementRuntime;
     private readonly PreferredNavigation navigation;
-    private readonly TreasureGameAccess treasureGame;
-    private readonly SouthHornEntryGate entryGate;
-    private readonly EntryTreasureCoordinator entry;
-    private readonly DailyRoutinesTreasureBridge drTreasures;
+    // Older callers poll these endpoints whenever this plugin is loaded.
+    // Reply idle so they keep control without starting a task or changing settings.
     private readonly ICallGateProvider<bool, bool, int> entryPulse;
     private readonly ICallGateProvider<string> entryStatus;
-    private bool entryOwnCheck;
     private readonly MainWindow window;
     private readonly StreamWriter? diagnostic;
     private long nextUpdate;
@@ -54,9 +47,6 @@ public sealed class Plugin : IDalamudPlugin, IEntryTreasureActions
         movementRuntime = new();
         underground = new(movementRuntime);
         navigation = new(underground, groundNavigation);
-        TreasurePoints = TreasureRoute.Load();
-        treasureGame = new(movementRuntime);
-        entryGate = new(Services.ClientState.TerritoryType, Services.ClientState.IsLoggedIn);
         try
         {
             diagnostic = Diagnostics.DiagnosticLog.Open(pluginInterface.GetPluginConfigDirectory(), Environment.ProcessId, out var path);
@@ -64,37 +54,25 @@ public sealed class Plugin : IDalamudPlugin, IEntryTreasureActions
         }
         catch (Exception ex) { Services.Log.Warning(ex, "无法创建诊断日志"); }
         Engine = new(game, navigation, groundNavigation, new SouthConduitMenu(), () => Environment.TickCount64, WriteLog);
-        Treasures = new(treasureGame, game, navigation, () => Environment.TickCount64, WriteLog);
-        drTreasures = new(() => Services.PluginInterface.InstalledPlugins.Any(p => p.InternalName == "DailyRoutines" && p.IsLoaded),
-            groundNavigation, WriteLog);
-        entry = new(this, () => Environment.TickCount64, WriteLog);
         entryPulse = pluginInterface.GetIpcProvider<bool, bool, int>("AutoCarrot.PotEntry.Pulse.v1");
         entryStatus = pluginInterface.GetIpcProvider<string>("AutoCarrot.PotEntry.Status.v1");
-        entryPulse.RegisterFunc(OnEntryPulse);
-        entryStatus.RegisterFunc(() => entry.Status);
+        entryPulse.RegisterFunc(static (_, _) => 0);
+        entryStatus.RegisterFunc(static () => "AutoCarrot 仅提供自动胡萝卜巡查");
         window = new(this);
         Services.Commands.AddHandler("/autocarrot", new CommandInfo(OnCommand)
-        { HelpMessage = "新月岛：start 胡萝卜；treasure 检查银铜箱并按满箱条件跑刀；pause / resume / stop / status" });
+        { HelpMessage = "自动胡萝卜巡查  start 开始 / pause 暂停 / resume 继续 / stop 停止 / status 状态" });
         Services.Framework.Update += OnUpdate;
         Services.ClientState.TerritoryChanged += OnTerritoryChanged;
         pluginInterface.UiBuilder.Draw += window.Draw;
         pluginInterface.UiBuilder.OpenMainUi += OpenUi;
         pluginInterface.UiBuilder.OpenConfigUi += OpenUi;
-        WriteLog($"AutoCarrot 1.3.11 已加载；进程 {Environment.ProcessId}；进入南岛自动打开界面；南岛入场检查{(Config.CheckTreasuresOnEntry ? "已开启" : "已关闭")}；胡萝卜额外落地等待 {Config.Options.CarrotGroundWaitMilliseconds} 毫秒；按游戏动作可用状态使用道具；途中优先处理更近胡萝卜，开箱后恢复原目标与巡查路线；15 号点原地亚返回，经魔路传送后用 vnavmesh 骑乘取宝");
-        Services.Framework.RunOnFrameworkThread(() =>
-        {
-            if (disposed) return;
-            try { WriteLog("[联动接口检查] " + drTreasures.Inspect()); }
-            catch (Exception ex) { WriteLog("[联动接口检查] " + (ex.InnerException ?? ex).Message); }
-        });
+        WriteLog($"AutoCarrot 1.3.12 已加载，进程 {Environment.ProcessId}。胡萝卜额外落地等待 {Config.Options.CarrotGroundWaitMilliseconds} 毫秒。15 号点固定原地亚返回，其他点落地失败后经魔路传送并骑乘取宝。");
     }
     private void OpenUi() => window.IsOpen = true;
     internal void Save() { Config.Normalize(); Services.PluginInterface.SavePluginConfig(Config); }
     internal void Start()
     {
         if (Running) return;
-        ShowingTreasures = false;
-        entryGate.Cancel();
         try
         {
             if (Config.Options.PreferUnderground) movementRuntime.Prepare();
@@ -109,40 +87,8 @@ public sealed class Plugin : IDalamudPlugin, IEntryTreasureActions
         }
         catch (Exception ex) { HandleError(ex); }
     }
-    internal void StartTreasures(TreasureStartMode mode = TreasureStartMode.CheckFullness)
-    {
-        if (Running) return;
-        ShowingTreasures = true;
-        entryGate.Cancel();
-        try
-        {
-            if (!movementRuntime.Prepare() || !movementRuntime.TreasureReady)
-            {
-                var reason = string.IsNullOrWhiteSpace(movementRuntime.UnavailableReason) ? "银铜箱开箱接口尚未就绪" : movementRuntime.UnavailableReason;
-                Treasures.Stop($"银铜箱任务未启动：DR {reason}");
-                Services.Chat.PrintError($"[AutoCarrot] {Treasures.Status}");
-                return;
-            }
-            navigation.Configure(true, movementRuntime.UnavailableReason);
-            Snapshot = game.Read(movementRuntime.HasLease);
-            if (!Treasures.Start(treasureGame.Read(Snapshot, false), TreasurePoints, Config.Options, mode))
-                Services.Chat.PrintError($"[AutoCarrot] {Treasures.Status}");
-        }
-        catch (Exception ex) { HandleError(ex); }
-    }
-    internal void Stop()
-    {
-        entryGate.Cancel();
-        if (entry.Busy) { entry.Fail("用户停止了进岛跑刀，撒娇罐同步停止"); return; }
-        if (Treasures.Running) Treasures.Stop();
-        else Engine.Stop();
-    }
-    internal void SetPaused(bool value)
-    {
-        if (entry.Busy) return; // DR routes are cancellable, not resumable.
-        if (Treasures.Running) Treasures.SetPaused(value);
-        else Engine.SetPaused(value);
-    }
+    internal void Stop() => Engine.Stop();
+    internal void SetPaused(bool value) => Engine.SetPaused(value);
     private void OnTerritoryChanged(uint territory)
     {
         if (territory == Ids.Territory)
@@ -150,62 +96,16 @@ public sealed class Plugin : IDalamudPlugin, IEntryTreasureActions
             OpenUi();
             WriteLog("进入南岛，已自动打开插件界面");
         }
-        entryGate.TerritoryChanged(territory);
-        entry.TerritoryChanged(territory);
-    }
-    private int OnEntryPulse(bool enabled, bool canStart)
-    {
-        try
-        {
-            if (!enabled) entryGate.Cancel();
-            if (enabled && !entry.Enabled)
-            {
-                Config.CheckTreasuresOnEntry = true;
-                Save();
-                entryGate.Cancel();
-                WriteLog("撒娇罐已开启：同时开启南岛入场满箱检查；北岛满箱按外环、内环执行");
-            }
-            return entry.Pulse(enabled, canStart, game.Read(movementRuntime.HasLease));
-        }
-        catch (Exception ex) { entry.Fail("联动请求失败：" + ex.Message); return 3; }
-    }
-    bool IEntryTreasureActions.OtherRunning => Engine.Running || Treasures.Running;
-    bool IEntryTreasureActions.BeginCheck(bool north)
-    {
-        if (Engine.Running || Treasures.Running) return false;
-        entryGate.Cancel(); ShowingTreasures = true;
-        if (!north)
-        {
-            if (!movementRuntime.Prepare() || !movementRuntime.TreasureReady)
-            { Treasures.Stop("DR 银铜宝箱接口未就绪：" + movementRuntime.UnavailableReason); return false; }
-            navigation.Configure(true, movementRuntime.UnavailableReason);
-        }
-        entryOwnCheck = true;
-        return Treasures.Start(treasureGame.Read(game.Read(movementRuntime.HasLease), false), TreasurePoints, Config.Options,
-            north ? TreasureStartMode.SurveyOnly : TreasureStartMode.CheckFullness);
-    }
-    EntryWork IEntryTreasureActions.CheckState => EntryWork.From(Treasures);
-    void IEntryTreasureActions.PrepareNorth() => drTreasures.Prepare();
-    bool IEntryTreasureActions.Teleport(uint placeNameId, WorldSnapshot world) => drTreasures.Teleport(placeNameId, world);
-    void IEntryTreasureActions.UpdateTeleport(WorldSnapshot world) => drTreasures.UpdateTeleport(world);
-    bool IEntryTreasureActions.TeleportBusy => drTreasures.TeleportBusy;
-    bool IEntryTreasureActions.StartRoute(bool outer) => drTreasures.StartRoute(outer);
-    DrRouteState IEntryTreasureActions.RouteState => drTreasures.RouteState;
-    void IEntryTreasureActions.StopOwned()
-    {
-        try { if (entryOwnCheck && Treasures.Running) Treasures.Stop("进岛检查或跑刀已停止"); }
-        finally { entryOwnCheck = false; drTreasures.Dispose(); }
     }
     private void OnCommand(string command, string args)
     {
         switch (args.Trim().ToLowerInvariant())
         {
             case "start": Start(); break;
-            case "treasure": StartTreasures(); break;
             case "stop": Stop(); break;
             case "pause": SetPaused(true); break;
             case "resume": SetPaused(false); break;
-            case "status": Services.Chat.Print($"[AutoCarrot] 胡萝卜：{Engine.Status}；银铜箱：{Treasures.Status}；撒娇罐联动：{entry.Status}"); break;
+            case "status": Services.Chat.Print($"[AutoCarrot] {Engine.Status}，剩余好运胡萝卜 {Snapshot.Carrots} 根"); break;
             default: window.IsOpen = !window.IsOpen; break;
         }
     }
@@ -227,18 +127,9 @@ public sealed class Plugin : IDalamudPlugin, IEntryTreasureActions
                 }
                 catch (Exception ex) { Services.Log.Warning(ex, "读取停止后落地诊断失败"); }
             }
-            if (entry.Enabled) entryGate.Cancel();
-            else if (entryGate.Consume(Snapshot, Config.CheckTreasuresOnEntry, Running)) StartTreasures();
-            var wasTreasureRunning = Treasures.Running;
-            if (wasTreasureRunning)
-            {
-                Treasures.Tick(treasureGame.Read(Snapshot, Treasures.Phase is TreasurePhase.Traveling or TreasurePhase.Opening));
-                if (!Treasures.Running) Services.Chat.Print($"[AutoCarrot] {Treasures.Status}");
-            }
             var wasRunning = Engine.Running;
             Engine.Tick(Snapshot);
             if (wasRunning && !Engine.Running) Services.Chat.Print($"[AutoCarrot] {Engine.Status}");
-            entry.Tick(Snapshot);
         }
         catch (Exception ex) { HandleError(ex); nextUpdate = Environment.TickCount64 + 3000; }
     }
@@ -246,9 +137,6 @@ public sealed class Plugin : IDalamudPlugin, IEntryTreasureActions
     {
         Services.Log.Error(ex, "AutoCarrot 执行失败");
         try { Engine.Stop($"异常停止：{ex.Message}"); } catch { /* Keep event handler contained. */ }
-        try { Treasures.Stop($"银铜箱异常停止：{ex.Message}"); } catch { /* Release both owners on errors. */ }
-        entryGate.Cancel();
-        if (entry.Busy) entry.Fail("AutoCarrot 异常停止：" + ex.Message);
         Services.Chat.PrintError($"[AutoCarrot] 已停止：{ex.Message}");
     }
     internal void WriteLog(string message)
@@ -270,12 +158,7 @@ public sealed class Plugin : IDalamudPlugin, IEntryTreasureActions
         Services.PluginInterface.UiBuilder.OpenConfigUi -= OpenUi;
         Services.Commands.RemoveHandler("/autocarrot");
         entryPulse.UnregisterFunc(); entryStatus.UnregisterFunc();
-        entry.Cancel("AutoCarrot 已卸载，已停止联动任务");
-        try
-        {
-            try { treasureGame.Dispose(); }
-            finally { Treasures.Stop("银铜箱插件已卸载"); Engine.Stop("插件已卸载"); }
-        }
+        try { Engine.Stop("插件已卸载"); }
         finally
         {
             try { underground.Dispose(); }

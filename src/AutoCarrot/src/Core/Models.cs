@@ -5,10 +5,6 @@ namespace AutoCarrot.Core;
 internal static class Ids
 {
     public const uint Territory = 1252;
-    public const uint NorthTerritory = 1346;
-    public static bool IsIsland(uint territory) => territory is Territory or NorthTerritory;
-    // MKDSupportJob row 5 is 辅助武士 in the installed CN game data.
-    public const byte SupportSamurai = 5;
     public const uint FortuneCarrot = 48096;
     public const uint Carrot = 2010139;
     public const uint BunnyChest = 2012936;
@@ -62,7 +58,6 @@ internal interface INavigation
     void MoveTo(Vector3 from, Vector3 destination);
     void Update();
     void Stop();
-    void HoldPosition(Vector3 position) => MoveTo(position, position);
     void StopForReturn() => EndSession();
     void EndSession(bool restoreSurface = true) => Stop();
     Vector3 SurveyDestination(Vector3 point) => point;
